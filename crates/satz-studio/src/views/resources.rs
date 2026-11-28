@@ -20,7 +20,9 @@ use crate::state::{
     AppStore, AppStoreStoreExt, DiagnosticSelection, EstateAction, EstateStoreStoreExt,
 };
 use crate::views::{line_text, value_source};
-use crate::widgets::{Draft, Field, FieldKind, SourceTags, Tree, TreeItem, TypedField};
+use crate::widgets::{
+    Draft, Field, FieldKind, SourceLine, SourceTags, Tree, TreeItem, TypedField, source_explanation,
+};
 
 /// Branches deeper than this start collapsed.
 const OPEN_DEPTH: usize = 2;
@@ -407,13 +409,14 @@ fn AttrRowView(
                     }
                 } else if in_source {
                     div { class: "attr-row__tags", SourceTags { value: row.value.clone() } }
+                    SourceLine { explanation: source_explanation(&row.value, raw_empty), error: raw_empty }
                     Field {
                         label: "Satz source",
+                        label_hidden: true,
                         value: raw(),
                         monospace: true,
                         disabled: loading,
                         error: raw_empty,
-                        supporting: if raw_empty { "a value is needed".to_string() } else { "written as typed: a string keeps its quotes, a bare name is a param reference".to_string() },
                         oninput: move |v: String| raw.set(v),
                         onenter: {
                             let commit_raw = commit_raw.clone();

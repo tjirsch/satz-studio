@@ -19,7 +19,7 @@ pub use connector_tree::{ConnectorBranch, ConnectorLine, ConnectorTree};
 pub use entry_table::EntryTable;
 pub use field::Field;
 pub use help::HelpButton;
-pub use source_tags::{SourceTags, value_in_words};
+pub use source_tags::{SourceLine, SourceTags, source_explanation, value_in_words};
 pub use switch_row::SwitchRow;
 pub use tag_list::TagList;
 pub use tip::Tip;

@@ -1138,15 +1138,32 @@ span[data-style][padding="true"] {
   min-height: 40px;
 }
 
-/* Estate → Params: the name right-aligned against its field, the line number under it,
-   small and muted; a mark or "Asked in Decisions" stands before the name on its line */
+/* Estate → Params: the name right-aligned against its field and its first line level
+   with the top of the field's box, the line number under it, small and muted; a mark or
+   "Asked in Decisions" stands before the name on its line */
 .param-row .param-row__name {
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: flex-end;
-  justify-content: center;
+  justify-content: flex-start;
+  min-height: 0;
+  padding-top: 2px;
   gap: 2px;
   text-align: right;
+}
+
+/* "Satz source: <explanation>" over a field that edits a value as Satz source: one
+   line, cut with an ellipsis; the label in the size and color of the library's label */
+.source-line {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.source-line__label {
+  color: var(--secondary-color-4);
+  font-size: 0.8rem;
 }
 
 .param-row__title {

@@ -5,6 +5,35 @@ use satz_studio_core::model::{SourceValue, StrPart};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::tooltip::{Tooltip, TooltipContent, TooltipTrigger};
 
+/// What a value edited as Satz source is, after "Satz source:": that a value is needed when
+/// the field is empty; the words for a value only the estate file can write
+/// ([`value_in_words`]); else how the text is read.
+pub fn source_explanation(value: &SourceValue, empty: bool) -> String {
+    if empty {
+        return "a value is needed".to_string();
+    }
+    value_in_words(value).unwrap_or_else(|| {
+        "a string keeps its quotes, a bare name is a param reference".to_string()
+    })
+}
+
+/// The one line over a field that edits a value as Satz source: "Satz source:" and the
+/// explanation in the field's supporting font — in the error color when it says a value
+/// is needed — cut with an ellipsis where the line is too short, the whole in its title.
+#[component]
+pub fn SourceLine(explanation: String, #[props(default)] error: bool) -> Element {
+    rsx! {
+        p { class: "source-line", title: "Satz source: {explanation}",
+            span { class: "source-line__label", "Satz source:" }
+            " "
+            span {
+                class: if error { "field__supporting field__supporting--error" } else { "field__supporting" },
+                "{explanation}"
+            }
+        }
+    }
+}
+
 /// A value as the estate file writes it: literal text as code, and every param or
 /// Terraform reference inside it as a library `Badge` whose tooltip says what it
 /// resolves to.
@@ -197,6 +226,15 @@ mod tests {
             parts: vec![StrPart::Lit("acme".into())],
         };
         assert_eq!(value_in_words(&plain), None);
+        assert_eq!(
+            source_explanation(&plain, false),
+            "a string keeps its quotes, a bare name is a param reference"
+        );
+        assert_eq!(source_explanation(&plain, true), "a value is needed");
+        assert_eq!(
+            source_explanation(&SourceValue::Obj(Vec::new()), false),
+            "an object"
+        );
         assert_eq!(value_in_words(&SourceValue::Num("3".into())), None);
         assert_eq!(value_in_words(&SourceValue::List(vec![plain])), None);
     }
