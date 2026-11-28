@@ -5,8 +5,8 @@ use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::state::{AppStore, AppStoreStoreExt, ToastKind};
 
-/// What the stores report becomes a toast of the component library. A notice is its own
-/// text and leaves by itself after five seconds. Errors and warnings are counted, not
+/// What the stores report becomes a toast of the component library, its text at body
+/// weight ([`plain`]). A notice is its own text and leaves by itself after five seconds. Errors and warnings are counted, not
 /// quoted: the ones that arrive together are one toast that says how many, "1 error" or
 /// "2 errors · 3 warnings", and nothing else — the drawer holds their text
 /// ([`crate::state::toast`] keeps it there) — leaving after eight seconds (ADR 0036).
@@ -22,27 +22,33 @@ pub fn ToastHost() -> Element {
         let (mut errors, mut warnings) = (0, 0);
         for t in std::mem::take(&mut *app.toasts().write()) {
             match t.kind {
-                ToastKind::Info => {
-                    toasts.info(t.text, ToastOptions::new().duration(Duration::from_secs(5)))
-                }
+                ToastKind::Info => toasts.info(String::new(), plain(t.text, 5)),
                 ToastKind::Error => errors += 1,
                 ToastKind::Warning => warnings += 1,
             }
         }
         if errors + warnings > 0 {
-            let options = ToastOptions::new().duration(Duration::from_secs(8));
-            let title = count_title(errors, warnings);
+            let options = plain(count_title(errors, warnings), 8);
             if errors > 0 {
-                toasts.error(title, options);
+                toasts.error(String::new(), options);
             } else {
-                toasts.warning(title, options);
+                toasts.warning(String::new(), options);
             }
         }
     });
     rsx! {}
 }
 
-/// The title of the toast for the errors and warnings that arrived together: each
+/// A toast's options with its text as the library's description, at body weight, and
+/// its title left empty: the library sets a title in its heading weight, which a whole
+/// sentence does not read well in. Every kind takes the same form, so they look alike.
+fn plain(text: String, secs: u64) -> ToastOptions {
+    ToastOptions::new()
+        .description(text)
+        .duration(Duration::from_secs(secs))
+}
+
+/// The text of the toast for the errors and warnings that arrived together: each
 /// count that is not zero, errors first.
 pub fn count_title(errors: usize, warnings: usize) -> String {
     let count = |n: usize, one: &str, many: &str| match n {

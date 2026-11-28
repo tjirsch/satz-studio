@@ -263,21 +263,23 @@ fn ParamRowView(
     rsx! {
         div { class: "param-row", id: "{anchor}",
             div { class: "param-row__name",
-                code { title: "{row.name}", "{row.own_name()}" }
-                span { class: "param-row__line", "line {row.line}" }
-                if row.one_way_door {
-                    OneWayBadge {}
-                }
-                if let Some(asked) = asked {
-                    Button {
-                        variant: ButtonVariant::Link,
-                        size: ButtonSize::Xs,
-                        title: "Open the question that asks for this param",
-                        onclick: move |_| go_to(app, asked.clone()),
-                        MessageCircleQuestionMark { size: 12 }
-                        "Asked in Decisions"
+                div { class: "param-row__title",
+                    if row.one_way_door {
+                        OneWayBadge {}
                     }
+                    if let Some(asked) = asked {
+                        Button {
+                            variant: ButtonVariant::Link,
+                            size: ButtonSize::Xs,
+                            title: "Open the question that asks for this param",
+                            onclick: move |_| go_to(app, asked.clone()),
+                            MessageCircleQuestionMark { size: 12 }
+                            "Asked in Decisions"
+                        }
+                    }
+                    code { title: "{row.name}", "{row.own_name()}" }
                 }
+                span { class: "param-row__line", "line {row.line}" }
             }
             div { class: "param-row__field",
                 if let Some(list) = entries.clone() {

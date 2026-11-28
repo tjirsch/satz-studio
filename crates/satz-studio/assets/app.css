@@ -1138,6 +1138,27 @@ span[data-style][padding="true"] {
   min-height: 40px;
 }
 
+/* Estate → Params: the name right-aligned against its field, the line number under it,
+   small and muted; a mark or "Asked in Decisions" stands before the name on its line */
+.param-row .param-row__name {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  text-align: right;
+}
+
+.param-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.param-row__title > code,
 .param-row__name > code,
 .attr-row__name > code {
   font-size: 13px;
