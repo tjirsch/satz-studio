@@ -41,7 +41,22 @@ pub(super) fn decode(cst: &Cst, id: NodeId, env: &Env) -> Result<Option<SourceVa
             }
             SourceValue::List(items)
         }
-        ValueKind::Obj => SourceValue::Obj,
+        ValueKind::Obj => {
+            let mut entries = Vec::new();
+            for &c in &node.children {
+                if let NodeKind::Attr { key, value, .. } = cst.node(c).kind {
+                    let key = cst.slice(key);
+                    let key = key
+                        .strip_prefix('"')
+                        .and_then(|k| k.strip_suffix('"'))
+                        .unwrap_or(key);
+                    if let Some(v) = decode(cst, value, env)? {
+                        entries.push((key.to_string(), v));
+                    }
+                }
+            }
+            SourceValue::Obj(entries)
+        }
     }))
 }
 
@@ -199,7 +214,7 @@ fn needs_source(value: &SourceValue) -> bool {
     match value {
         SourceValue::Str { parts, .. } => parts.iter().any(|p| !matches!(p, StrPart::Lit(_))),
         SourceValue::Num(_) | SourceValue::Bool(_) | SourceValue::None => false,
-        SourceValue::Ref { .. } | SourceValue::Obj => true,
+        SourceValue::Ref { .. } | SourceValue::Obj(_) => true,
         SourceValue::List(items) => items.iter().any(needs_source),
     }
 }

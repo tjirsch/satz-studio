@@ -31,6 +31,7 @@ pub mod cst;
 pub mod diag;
 pub mod edit;
 pub mod editor;
+pub mod entries;
 pub mod estate;
 pub mod git;
 pub mod github;

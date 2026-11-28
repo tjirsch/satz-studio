@@ -525,7 +525,7 @@ fn source_line(value: &SourceValue) -> String {
             resolved: None,
         } => param.clone(),
         SourceValue::List(items) => items.iter().map(source_line).collect::<Vec<_>>().join(", "),
-        SourceValue::Obj => "an object".to_string(),
+        SourceValue::Obj(_) => "an object".to_string(),
         SourceValue::None => "no value".to_string(),
     }
 }

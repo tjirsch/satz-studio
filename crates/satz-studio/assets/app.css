@@ -2184,14 +2184,84 @@ span[data-style][padding="true"] {
 }
 
 /* the entries a declared list holds, as badges, and the dialog that adds one */
-.interfaces__entries {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .interfaces__add {
   min-width: min(560px, 92vw);
+}
+
+/* The entry table of a list with an `entries` statement (src/widgets/entry_table.rs):
+   a plain table, the library has none; Estate → Params and Estate → Interfaces. */
+.entry-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.entry-table__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-weight: 400;
+  user-select: text;
+}
+
+.entry-table__table th {
+  padding: 4px 16px 4px 0;
+  border-bottom: 1px solid var(--primary-color-6);
+  text-align: left;
+  font-weight: 500;
+  color: var(--secondary-color-5);
+}
+
+.entry-table__table td {
+  padding: 6px 16px 6px 0;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.entry-table__table tbody tr + tr td {
+  border-top: 1px solid var(--primary-color-6);
+}
+
+.entry-table__table code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.entry-table__actions {
+  width: 1%;
+  padding-right: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.entry-table__default,
+.entry-table__origin,
+.entry-table__empty,
+.entry-table__supporting {
+  color: var(--secondary-color-5);
+}
+
+.entry-table__read {
+  font-style: italic;
+}
+
+.entry-table__origin,
+.entry-table__empty,
+.entry-table__supporting {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.entry-table__foot {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.entry-table__key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .overview__delegated p {

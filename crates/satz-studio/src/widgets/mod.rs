@@ -2,6 +2,7 @@
 //! its UI components and arranged in `assets/app.css`. `docs/ui.md` lists them.
 
 mod connector_tree;
+mod entry_table;
 mod field;
 mod help;
 pub(crate) mod marks;
@@ -15,6 +16,7 @@ mod tree;
 pub(crate) mod typed_field;
 
 pub use connector_tree::{ConnectorBranch, ConnectorLine, ConnectorTree};
+pub use entry_table::EntryTable;
 pub use field::Field;
 pub use help::HelpButton;
 pub use source_tags::{SourceTags, value_in_words};

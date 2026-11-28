@@ -42,7 +42,7 @@ fn tags(value: &SourceValue) -> Element {
             }
             code { "]" }
         },
-        SourceValue::Obj => rsx! { code { "{{ … }}" } },
+        SourceValue::Obj(_) => rsx! { code { "{{ … }}" } },
         SourceValue::None => rsx! {
             Tooltip {
                 TooltipTrigger {
@@ -136,7 +136,7 @@ pub fn value_in_words(value: &SourceValue) -> Option<String> {
             .iter()
             .any(|i| value_in_words(i).is_some())
             .then(|| "a list that holds a reference or an interpolation".to_string()),
-        SourceValue::Obj => Some("an object".to_string()),
+        SourceValue::Obj(_) => Some("an object".to_string()),
         SourceValue::Num(_) | SourceValue::Bool(_) | SourceValue::None => None,
     }
 }

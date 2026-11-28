@@ -248,6 +248,43 @@ impl EstateDir {
         satz_core::pipeline::estate_params(&main.to_string_lossy(), &src, &self.loader(main))
     }
 
+    /// The entries the estate's packs add to its lists (`contributes_<list>`), by satz's
+    /// own walk (`pipeline::estate_contributions`): the list, the contributing file as
+    /// satz names it, and the entries, resolved.
+    pub fn contributions(
+        &self,
+        main: &Path,
+    ) -> Result<Vec<crate::entries::Contributed>, satz_core::pipeline::PipelineError> {
+        let name = main.to_string_lossy();
+        let src =
+            std::fs::read_to_string(main).map_err(|e| satz_core::pipeline::PipelineError {
+                file: name.to_string(),
+                line: 0,
+                msg: e.to_string(),
+            })?;
+        let found = satz_core::pipeline::estate_contributions(&name, &src, &self.loader(main))?;
+        found
+            .into_iter()
+            .map(|c| {
+                let entries = c
+                    .entries
+                    .iter()
+                    .map(serde_json::to_value)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| satz_core::pipeline::PipelineError {
+                        file: c.file.clone(),
+                        line: c.line,
+                        msg: format!("a contributed entry JSON cannot carry: {e}"),
+                    })?;
+                Ok(crate::entries::Contributed {
+                    list: c.param,
+                    file: c.file,
+                    entries,
+                })
+            })
+            .collect()
+    }
+
     /// What the estate file's values read by a bare name: its resolved params
     /// ([`EstateDir::params`]) and its own local values (`locals { … }`, satz ADR 0105)
     /// resolved against them, as satz's editor support shows a local value. A local

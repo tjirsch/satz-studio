@@ -114,7 +114,7 @@ fn kind_of(value: &SourceValue) -> ParamKind {
         SourceValue::Bool(_) => ParamKind::Bool,
         SourceValue::Num(_) => ParamKind::Number,
         SourceValue::List(_) => ParamKind::List,
-        SourceValue::Str { .. } | SourceValue::Obj | SourceValue::None => ParamKind::String,
+        SourceValue::Str { .. } | SourceValue::Obj(_) | SourceValue::None => ParamKind::String,
         SourceValue::Ref { resolved, .. } => resolved
             .as_ref()
             .map_or(ParamKind::String, ParamKind::of_json),

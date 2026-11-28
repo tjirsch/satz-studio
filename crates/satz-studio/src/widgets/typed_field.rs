@@ -224,9 +224,10 @@ fn literal(value: &SourceValue) -> Option<String> {
         SourceValue::Str { parts, .. } => literal_of(parts),
         SourceValue::Num(n) => Some(n.clone()),
         SourceValue::Bool(b) => Some(b.to_string()),
-        SourceValue::Ref { .. } | SourceValue::List(_) | SourceValue::Obj | SourceValue::None => {
-            None
-        }
+        SourceValue::Ref { .. }
+        | SourceValue::List(_)
+        | SourceValue::Obj(_)
+        | SourceValue::None => None,
     }
 }
 

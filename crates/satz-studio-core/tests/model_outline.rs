@@ -410,7 +410,7 @@ fn showcase_decodes_references_locks_import_ids_and_keeps_statements_out() {
         "a conditional role is an object"
     );
     match &grant.attrs[0].value {
-        SourceValue::List(items) => assert!(matches!(items[2], SourceValue::Obj), "{items:?}"),
+        SourceValue::List(items) => assert!(matches!(items[2], SourceValue::Obj(_)), "{items:?}"),
         other => panic!("{other:?}"),
     }
 
@@ -436,7 +436,7 @@ fn showcase_decodes_references_locks_import_ids_and_keeps_statements_out() {
     let rules = row(audit, "lifecycle_rule");
     assert_eq!(rules.mode, EditMode::Source);
     assert!(
-        matches!(&rules.value, SourceValue::List(items) if items.len() == 2 && items.iter().all(|i| *i == SourceValue::Obj))
+        matches!(&rules.value, SourceValue::List(items) if items.len() == 2 && items.iter().all(|i| matches!(i, SourceValue::Obj(_))))
     );
     assert!(
         audit.missing_required.is_empty(),
