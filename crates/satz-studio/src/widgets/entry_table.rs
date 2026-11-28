@@ -7,13 +7,14 @@
 //! so it is a plain HTML table laid out by `app.css`.
 
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{Check, Pencil, Plus, Trash2};
+use dioxus_icons::lucide::{Check, KeyRound, Pencil, Plus, Trash2};
 use satz_studio_core::entries::{
     CellKind, EntryList, Form, Input, Origin, add_args, kind_of, set_args,
 };
 use satz_studio_core::satz::reports::{EntryField, RemoveEntryArgs, RequestRow};
 
 use super::{Field, SwitchRow, TagList, Tip};
+use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::label::Label;
@@ -42,6 +43,36 @@ pub const KEY_HINT: &str = "The key names the entry.";
 
 /// The warning "Rename key…" shows before it unlocks the key (ADR 0040).
 pub const RENAME_WARNING: &str = "Renaming recreates everything built from this entry — its resources are destroyed and created under the new key.";
+
+/// Why an entry the estate does not write cannot be changed here: the tooltip of its
+/// "fixed" mark. `None` for an entry the estate writes.
+pub fn fixed_tip(request: &RequestRow, origin: &Origin) -> String {
+    match origin {
+        Origin::Own { .. } => String::new(),
+        Origin::Contributed { file } => format!(
+            "Added by {file} through `contributes_{}` — changed in that file, not in the estate's params.",
+            request.param
+        ),
+        Origin::Elsewhere => format!(
+            "Not written in the estate's params — it comes from {}'s default; bind the list in the estate's params to change its entries.",
+            request.file
+        ),
+    }
+}
+
+/// The mark of an entry the window does not change: a key and "fixed", the reason in its
+/// tooltip — a mark is an icon and a word, as `marks.rs` draws them.
+#[component]
+fn FixedBadge(text: String) -> Element {
+    rsx! {
+        Tip { text,
+            Badge { variant: BadgeVariant::Outline,
+                KeyRound { size: 12 }
+                "fixed"
+            }
+        }
+    }
+}
 
 /// The dialog's title: a new entry, or the entry it changes.
 pub fn form_title(list: &str, key: Option<&str>) -> String {
@@ -167,11 +198,8 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
                                                 }
                                             }
                                         }
-                                        Origin::Contributed { file } => rsx! {
-                                            span { class: "entry-table__origin", "added by " code { "{file}" } }
-                                        },
-                                        Origin::Elsewhere => rsx! {
-                                            span { class: "entry-table__origin", "not in the estate's params" }
+                                        other => rsx! {
+                                            FixedBadge { text: fixed_tip(&request, other) }
                                         },
                                     }
                                 }
@@ -300,6 +328,7 @@ fn EntryForm(
                     "This entry holds comments: Save writes it without them."
                 }
             }
+            div { class: "entry-form",
             for f in list.columns.clone() {
                 {
                     let now = editing.key.as_deref().and_then(|k| list.row(k)).and_then(|r| r.resolved.get(&f).cloned());
@@ -423,6 +452,7 @@ fn EntryForm(
                     }
                 }
             }
+            }
             if let Some(said) = refused {
                 Refused { said }
             }
@@ -481,6 +511,26 @@ mod tests {
             "empty takes iam.googleapis.com,storage.googleapis.com"
         );
         assert_eq!(field_hint(&r, "budgets", EntryField::Bool), "");
+    }
+
+    /// A contributed entry names its file and the contribution; one written nowhere the
+    /// window sees names the file whose default it is.
+    #[test]
+    fn a_fixed_entry_says_why_it_cannot_be_changed_here() {
+        let r = projects();
+        assert_eq!(
+            fixed_tip(
+                &r,
+                &Origin::Contributed {
+                    file: "team.satz".into()
+                }
+            ),
+            "Added by team.satz through `contributes_delegated_projects` — changed in that file, not in the estate's params."
+        );
+        assert_eq!(
+            fixed_tip(&r, &Origin::Elsewhere),
+            "Not written in the estate's params — it comes from presets/delegated-projects.satz's default; bind the list in the estate's params to change its entries."
+        );
     }
 
     #[test]

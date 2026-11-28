@@ -2188,6 +2188,17 @@ span[data-style][padding="true"] {
   min-width: min(560px, 92vw);
 }
 
+/* Every tooltip of the window (Tip, SourceTags, a param's why): as wide as its words up
+   to a readable measure, never squeezed to the width of its trigger — the library's
+   content sits inside the trigger's box, so a narrow cell would wrap it a letter at a
+   time. Width only; the look is the library's. The class is doubled to stand over the
+   library's own `max-width`. */
+.tip__content.tip__content {
+  width: max-content;
+  max-width: min(28rem, 90vw);
+  white-space: normal;
+}
+
 /* The entry table of a list with an `entries` statement (src/widgets/entry_table.rs):
    a plain table, the library has none; Estate → Params and Estate → Interfaces. */
 .entry-table {
@@ -2236,7 +2247,6 @@ span[data-style][padding="true"] {
 }
 
 .entry-table__default,
-.entry-table__origin,
 .entry-table__empty,
 .entry-table__supporting {
   color: var(--secondary-color-5);
@@ -2246,7 +2256,6 @@ span[data-style][padding="true"] {
   font-style: italic;
 }
 
-.entry-table__origin,
 .entry-table__empty,
 .entry-table__supporting {
   margin: 0;
@@ -2262,6 +2271,64 @@ span[data-style][padding="true"] {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* The entry form: a label beside its input, all the labels right-aligned in one column
+   and the inputs in the next, so every pair meets at one vertical line; the line under a
+   field stands under its input. Each field's own parts are placed on the form's grid
+   (subgrid); below 600px the fields stack as everywhere else. */
+@media (min-width: 600px) {
+  .entry-form {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 12px;
+    align-items: center;
+  }
+
+  .entry-form > .field,
+  .entry-form > .switch-row,
+  .entry-form > .tag-list {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    row-gap: 6px;
+    align-items: center;
+  }
+
+  .entry-form > .tag-list > .field {
+    display: contents;
+  }
+
+  .entry-form > .field > label,
+  .entry-form > .switch-row > label,
+  .entry-form > .tag-list > .field > label {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .entry-form > .field > :not(label),
+  .entry-form > .switch-row > :not(label),
+  .entry-form > .tag-list > :not(.field),
+  .entry-form > .tag-list > .field > :not(label) {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .entry-form > .field > input,
+  .entry-form > .tag-list > .field > input {
+    justify-self: stretch;
+  }
+}
+
+@media (max-width: 599px) {
+  .entry-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
 }
 
 .overview__delegated p {

@@ -115,7 +115,8 @@ object nothing declares and deeper nesting; then the same editor in Decisions.
   default — is `unset`, so it takes the default as a field left out of a new entry does.
   A refusal stays in the dialog as satz said it, and nothing is written.
 - **Contributed entries** — added by a pack's `contributes_<list>`, which satz's
-  `estate_contributions` names — are rows without actions, "added by <file>"; satz
+  `estate_contributions` names — are rows without actions, marked "fixed" with a key, the
+  file to change them in in its tooltip; satz
   refuses changing them anyway.
 - `MIN_SATZ` is 0.123.0: the tools and their reports are that release's (ADR 0014).
 

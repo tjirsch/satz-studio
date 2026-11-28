@@ -325,7 +325,7 @@ fn ParamRowView(
                         TooltipTrigger {
                             CircleQuestionMark { size: 20, class: "param-row__help" }
                         }
-                        TooltipContent { "{why}" }
+                        TooltipContent { class: "tip__content", "{why}" }
                     }
                 }
                 if entries.is_none() {

@@ -107,7 +107,8 @@ changed, and a field emptied takes the declaration's default again. An entry's k
 locked; "Rename key…" unlocks it after a warning that renaming recreates everything built
 from the entry. A field that reads a
 value is shown as written and kept, a comment inside a changed entry is not kept, and an
-entry a pack contributes is shown "added by <file>" and changed in that file. A workload
+entry the window does not change — one a pack contributes, or one the estate's params do
+not write — carries a key mark "fixed" whose tooltip names the file to change it in. A workload
 estate is created from the interface folders it was given, on the Start screen. Packs
 lists every workload pack the estate uses first, each with a badge per name it is used
 under, then the other files of `packs_dir`:

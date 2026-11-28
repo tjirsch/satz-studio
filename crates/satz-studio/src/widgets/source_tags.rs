@@ -48,7 +48,7 @@ fn tags(value: &SourceValue) -> Element {
                 TooltipTrigger {
                     Badge { variant: BadgeVariant::Outline, "none" }
                 }
-                TooltipContent { "declared without a value: one must be provided" }
+                TooltipContent { class: "tip__content", "declared without a value: one must be provided" }
             }
         },
     }
@@ -81,7 +81,7 @@ fn Reference(text: String, children: Element) -> Element {
             TooltipTrigger {
                 Badge { variant: BadgeVariant::Outline, {children} }
             }
-            TooltipContent { "{text}" }
+            TooltipContent { class: "tip__content", "{text}" }
         }
     }
 }
