@@ -5,9 +5,9 @@ use satz_studio_core::model::{SourceValue, StrPart};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::tooltip::{Tooltip, TooltipContent, TooltipTrigger};
 
-/// What a value edited as Satz source is, after "Satz source:": that a value is needed when
-/// the field is empty; the words for a value only the estate file can write
-/// ([`value_in_words`]); else how the text is read.
+/// What a value edited as Satz source is: that a value is needed when the field is
+/// empty; the words for a value only the estate file can write ([`value_in_words`]); else
+/// how the text is read.
 pub fn source_explanation(value: &SourceValue, empty: bool) -> String {
     if empty {
         return "a value is needed".to_string();
@@ -17,19 +17,16 @@ pub fn source_explanation(value: &SourceValue, empty: bool) -> String {
     })
 }
 
-/// The one line over a field that edits a value as Satz source: "Satz source:" and the
-/// explanation in the field's supporting font — in the error color when it says a value
-/// is needed — cut with an ellipsis where the line is too short, the whole in its title.
+/// The one line over a field that edits a value as Satz source: the explanation in the
+/// field's supporting font — in the error color when it says a value is needed — cut with
+/// an ellipsis where the line is too short, the whole in its title.
 #[component]
 pub fn SourceLine(explanation: String, #[props(default)] error: bool) -> Element {
     rsx! {
-        p { class: "source-line", title: "Satz source: {explanation}",
-            span { class: "source-line__label", "Satz source:" }
-            " "
-            span {
-                class: if error { "field__supporting field__supporting--error" } else { "field__supporting" },
-                "{explanation}"
-            }
+        p {
+            class: if error { "source-line field__supporting field__supporting--error" } else { "source-line field__supporting" },
+            title: "{explanation}",
+            "{explanation}"
         }
     }
 }

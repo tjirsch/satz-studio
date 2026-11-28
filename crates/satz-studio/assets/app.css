@@ -1152,8 +1152,8 @@ span[data-style][padding="true"] {
   text-align: right;
 }
 
-/* "Satz source: <explanation>" over a field that edits a value as Satz source: one
-   line, cut with an ellipsis; the label in the size and color of the library's label */
+/* the explanation over a field that edits a value as Satz source: one line, cut with an
+   ellipsis */
 .source-line {
   margin: 0;
   overflow: hidden;
@@ -1161,9 +1161,10 @@ span[data-style][padding="true"] {
   text-overflow: ellipsis;
 }
 
-.source-line__label {
-  color: var(--secondary-color-4);
-  font-size: 0.8rem;
+/* a Params row in source mode: the value's line starts where the name's first line does
+   (the name block's own 2px), not 4px lower */
+.param-row .param-row__tags {
+  padding: 2px 0 4px;
 }
 
 .param-row__title {
