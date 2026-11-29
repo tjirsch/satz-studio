@@ -1,6 +1,6 @@
 # 0036 — An error toast is a count, and Findings holds the text
 
-- **Status:** accepted
+- **Status:** accepted; amended twice 2026-11-24 (below); the drawer it calls Findings is named Messages in the window
 - **Date:** 2026-11-23
 - **Deciders:** the maintainer
 

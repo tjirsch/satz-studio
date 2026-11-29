@@ -1,6 +1,6 @@
 # 0005 — tool approval by MCP annotation, and the capability ceiling
 
-- **Status:** accepted; the approval card is gone with the chat ([ADR 0020](0020-the-agent-is-an-external-client-that-studio-configures-and-starts.md)), and the capability ceiling stands — `--allow` is what satz-studio writes into an agent's own MCP configuration
+- **Status:** accepted; the approval card superseded by [ADR 0020](0020-the-agent-is-an-external-client-that-studio-configures-and-starts.md) — it is gone with the chat; the ceiling's mechanism superseded by [ADR 0021](0021-the-settings-ceiling-is-the-agents-and-studio-writes-at-its-own.md) — the Settings ceiling is what `satz mcp-config` writes into an agent's own configuration, and the app's own `satz mcp` runs at `read,write`
 - **Date:** 2026-09-13
 - **Deciders:** the maintainer
 
