@@ -577,8 +577,10 @@ pub fn WorkloadPacksPane() -> Element {
                         }
                     }
                     CardContent {
-                        for row in available {
-                            PackLine { key: "{row.id}", id: row.id.clone(), row: Some(row.clone()), folders: folders.clone(), used: false, named: Vec::new(), description: None, links: BTreeMap::new(), file: None, estate_file: open.main.clone(), edited: None, busy, confirm, publishing }
+                        PackList {
+                            for row in available {
+                                PackLine { key: "{row.id}", id: row.id.clone(), row: Some(row.clone()), folders: folders.clone(), used: false, named: Vec::new(), description: None, links: BTreeMap::new(), file: None, estate_file: open.main.clone(), edited: None, busy, confirm, publishing }
+                            }
                         }
                     }
                 }
@@ -756,22 +758,26 @@ fn HereCard(
                     if listed { "No workload pack is here yet." } else { "No workload pack is here yet. Choose a pack source to list what it offers." }
                 }
             }
-            for here in rows {
-                PackLine {
-                    key: "{here.id}",
-                    id: here.id.clone(),
-                    used: here.used.is_some(),
-                    named: here.named.clone(),
-                    description: descriptions.get(&here.id).cloned(),
-                    links: links.get(&here.id).cloned().unwrap_or_default(),
-                    edited: edited_of(&here.id),
-                    file: Some(files.join(format!("{}.satz", here.id))),
-                    estate_file: estate_file.clone(),
-                    row: here.row,
-                    folders: folders.clone(),
-                    busy,
-                    confirm,
-                    publishing,
+            if !rows.is_empty() {
+                PackList {
+                    for here in rows {
+                        PackLine {
+                            key: "{here.id}",
+                            id: here.id.clone(),
+                            used: here.used.is_some(),
+                            named: here.named.clone(),
+                            description: descriptions.get(&here.id).cloned(),
+                            links: links.get(&here.id).cloned().unwrap_or_default(),
+                            edited: edited_of(&here.id),
+                            file: Some(files.join(format!("{}.satz", here.id))),
+                            estate_file: estate_file.clone(),
+                            row: here.row,
+                            folders: folders.clone(),
+                            busy,
+                            confirm,
+                            publishing,
+                        }
+                    }
                 }
             }
             }
@@ -853,6 +859,7 @@ fn PackLine(
         }
     });
     let state = row.as_ref().map(|r| r.state);
+    let dot = state.and_then(change);
     let unmet = row.as_ref().is_some_and(WorkloadPackRow::has_unmet_read);
     let use_line = row
         .as_ref()
@@ -862,7 +869,7 @@ fn PackLine(
     let one = Which::One(id.clone());
     rsx! {
         Collapsible {
-            class: "interfaces__export",
+            class: "interfaces__export wpacks__row",
             id: "{anchor}",
             open: panel().is_some(),
             on_open_change: move |now: bool| {
@@ -876,7 +883,8 @@ fn PackLine(
                         class: "wpacks__about",
                         open: about_open(),
                         on_open_change: move |now: bool| about_open.set(now),
-                        div { class: "wpacks__toggle wpacks__toggle--name",
+                        div { class: "wpacks__name",
+                            div { class: "wpacks__toggle wpacks__toggle--name",
                             CollapsibleTrigger {
                                 r#as: {
                                     let id = id.clone();
@@ -888,7 +896,7 @@ fn PackLine(
                                                 variant: ButtonVariant::Ghost,
                                                 size: ButtonSize::Sm,
                                                 attributes: trigger,
-                                                code { class: "interfaces__export-name", "{id}" }
+                                                code { class: "interfaces__export-name", title: "{id}", "{id}" }
                                                 if about_open() {
                                                     ChevronUp { size: 16 }
                                                 } else {
@@ -899,35 +907,44 @@ fn PackLine(
                                     }
                                 },
                             }
+                            }
+                            if let Some(text) = dot {
+                                ChangeDot { text }
+                            }
                         }
                         CollapsibleContent {
                             p { class: "wpacks__description", "{description}" }
                         }
                     }
                 } else {
-                    code { class: "interfaces__export-name", "{id}" }
-                }
-                if let Some(text) = state.and_then(change) {
-                    ChangeDot { text }
-                }
-                if let Some(row) = &row {
-                    span { class: "interfaces__supporting", {versions(row)} }
-                }
-                for name in named {
-                    Tip { key: "{name}", text: format!("The estate uses this pack under the name {name}: its params are bound as {name}.<param>, and what it creates is addressed {name}__<label>."),
-                        Badge { variant: BadgeVariant::Outline,
-                            Tag { size: 12 }
-                            "named {name}"
+                    div { class: "wpacks__name",
+                        code { class: "interfaces__export-name", title: "{id}", "{id}" }
+                        if let Some(text) = dot {
+                            ChangeDot { text }
                         }
                     }
                 }
-                if unmet && let Some(row) = &row {
-                    UnmetBadge { tip: unmet_tip(row) }
+                div { class: "wpacks__facts",
+                    if let Some(row) = &row {
+                        span { class: "interfaces__supporting", {versions(row)} }
+                    }
+                    for name in named {
+                        Tip { key: "{name}", text: format!("The estate uses this pack under the name {name}: its params are bound as {name}.<param>, and what it creates is addressed {name}__<label>."),
+                            Badge { variant: BadgeVariant::Outline,
+                                Tag { size: 12 }
+                                "named {name}"
+                            }
+                        }
+                    }
+                    if unmet && let Some(row) = &row {
+                        UnmetBadge { tip: unmet_tip(row) }
+                    }
                 }
                 if let Some((into, out)) = row.as_ref().map(flow_counts) {
                     PanelToggle {
                         panel,
                         which: Panel::Interfaces,
+                        column: "wpacks__toggle wpacks__toggle--interfaces",
                         label: format!("Interfaces ({into} ↓ / {out} ↑)"),
                         what: "what the pack reads and exports",
                     }
@@ -936,14 +953,15 @@ fn PackLine(
                     PanelToggle {
                         panel,
                         which: Panel::Params,
+                        column: "wpacks__toggle wpacks__toggle--params",
                         label: format!("Params ({count})"),
                         what: "the params the pack declares",
                     }
                 }
                 if let Some(origin) = row.as_ref().and_then(origin_text) {
-                    code { class: "interfaces__at", "{origin}" }
+                    code { class: "interfaces__at wpacks__origin", "{origin}" }
                 }
-                span { class: "grow" }
+                div { class: "wpacks__row-actions",
                 if state == Some(PackState::Available) {
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -1022,6 +1040,7 @@ fn PackLine(
                         Pencil { size: 16 }
                     }
                 }
+                }
             }
             CollapsibleContent {
                 if let Some(row) = &row {
@@ -1037,7 +1056,7 @@ fn PackLine(
             }
             if let Some(edited) = &edited {
                 if let Some(diff) = &edited.diff {
-                    p { class: "interfaces__supporting", "This file (−) against the source's (+):" }
+                    p { class: "interfaces__supporting wpacks__diff-lead", "This file (−) against the source's (+):" }
                     pre { class: "wpacks__diff", "{diff}" }
                 }
             }
@@ -1062,7 +1081,22 @@ impl Panel {
     }
 }
 
-/// One of a row's two toggles: the trigger of the row's `Collapsible`, which both share —
+/// One list of pack rows: the grid whose column tracks every row of it shares
+/// (`.wpacks__list` in `assets/app.css`), so the name, the version, the two toggles, the
+/// origin and the actions of all its rows start at the same places, each column as wide
+/// as its widest cell. The box around it is what the grid's narrow forms are measured
+/// against.
+#[component]
+fn PackList(children: Element) -> Element {
+    rsx! {
+        div { class: "wpacks__list-box",
+            div { class: "wpacks__list", {children} }
+        }
+    }
+}
+
+/// One of a row's two toggles, in the column `column` names (the class of its box): the
+/// trigger of the row's `Collapsible`, which both share —
 /// the row is open while either panel is. The library's trigger opens and closes the
 /// whole row, so this one keeps the trigger's attributes (its `aria-controls`, its
 /// class) but says its own `aria-expanded` and sets its own panel: opening it closes the
@@ -1071,12 +1105,13 @@ impl Panel {
 fn PanelToggle(
     mut panel: Signal<Option<Panel>>,
     which: Panel,
+    column: &'static str,
     label: String,
     what: &'static str,
 ) -> Element {
     let open = panel() == Some(which);
     rsx! {
-        div { class: "wpacks__toggle",
+        div { class: column,
             CollapsibleTrigger {
                 r#as: move |mut trigger: Vec<Attribute>| {
                     trigger.retain(|a| {

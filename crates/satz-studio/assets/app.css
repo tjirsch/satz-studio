@@ -2693,10 +2693,152 @@ span[data-style][padding="true"] {
         one is read with, the difference of an edited one, the Add a source form and a
         pack's params ------------------------------------------------------------------- */
 
+/* One list of pack rows (PackList). The box is what the list's narrow forms are measured
+   against; the list is one grid, and every row takes its column tracks (subgrid), so a
+   column starts at the same place in all rows and is as wide as its widest cell: the
+   name, capped and cut with an ellipsis beyond the cap | the version and the row's marks |
+   the Interfaces toggle | the Params toggle | the origin, which takes the width left
+   over | the actions, at the right edge. A cell a row does not have leaves its column
+   empty. What opens under a row spans all the columns. */
+.wpacks__list-box {
+  container: wpacks / inline-size;
+}
+
+.wpacks__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
 /* a row's collapsible triggers fill their box: the box is as wide as what they hold */
 .wpacks__toggle {
   width: fit-content;
   min-width: 0;
+}
+
+/* the name's cell: the name, or the trigger that holds it, and the change dot beside it
+   on the name's line; the cell gives way before anything else in the row does, and the
+   name is what is cut */
+.wpacks__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wpacks__name .wpacks__toggle--name {
+  flex: 0 1 auto;
+}
+
+.wpacks__name .interfaces__export-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the version and the row's marks (a named use, an unmet read), and the row's actions */
+.wpacks__facts,
+.wpacks__row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wpacks__origin {
+  white-space: nowrap;
+}
+
+/* without the grid — a box under 42rem — a row is a wrapping line: the actions keep the
+   right edge of the line they land on */
+.wpacks__row-actions {
+  margin-inline-start: auto;
+}
+
+@container wpacks (min-width: 42rem) {
+  .wpacks__list {
+    display: grid;
+    grid-template-columns:
+      fit-content(24rem) repeat(3, max-content) minmax(max-content, 1fr)
+      max-content;
+    column-gap: 8px;
+    row-gap: 12px;
+  }
+
+  .wpacks__row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: 8px;
+    align-items: center;
+  }
+
+  /* the head's parts are the row's cells */
+  .wpacks__row > .interfaces__export-head {
+    display: contents;
+  }
+
+  .wpacks__name,
+  .wpacks__facts,
+  .wpacks__toggle--interfaces,
+  .wpacks__toggle--params,
+  .wpacks__origin,
+  .wpacks__row-actions {
+    grid-row: 1;
+  }
+
+  .wpacks__name {
+    grid-column: 1;
+  }
+
+  .wpacks__facts {
+    grid-column: 2;
+  }
+
+  .wpacks__toggle--interfaces {
+    grid-column: 3;
+  }
+
+  .wpacks__toggle--params {
+    grid-column: 4;
+  }
+
+  .wpacks__origin {
+    grid-column: 5;
+  }
+
+  .wpacks__row-actions {
+    grid-column: 6;
+    justify-content: flex-end;
+    margin-inline-start: 0;
+  }
+
+  /* what stands under a row's line: the description, the open panel, the line an unused
+     pack is read with and an edited pack's difference, each across the whole row */
+  .wpacks__description,
+  .wpacks__panel,
+  .wpacks__use,
+  .wpacks__diff-lead,
+  .wpacks__diff {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  /* in the order the row holds them: the description first, under the row's line */
+  .wpacks__row .wpacks__description {
+    order: 0;
+  }
+}
+
+/* a box too narrow for six columns: the origin drops to a line of its own under the
+   version, the first thing to leave the row's line */
+@container wpacks (min-width: 42rem) and (max-width: 52rem) {
+  .wpacks__origin {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
 }
 
 /* the trigger around a pack's name starts the button's own inline padding early (a small
