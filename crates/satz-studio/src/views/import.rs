@@ -584,7 +584,7 @@ fn ImportReportCard(report: ImportReport, outcome: Option<CommandOutcome>) -> El
                         Button {
                             onclick: move |_| {
                                 // the estate the import opened: `transpile --check` on it, as
-                                // the Checks deck runs it, with satz's text in the log
+                                // Apply's Check phase runs it, with satz's text in the log
                                 let Some(open) = app.open().cloned() else {
                                     toast(app, ToastKind::Error, "no estate is open to check");
                                     return;
