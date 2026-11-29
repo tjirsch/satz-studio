@@ -2824,6 +2824,10 @@ span[data-style][padding="true"] {
   .wpacks__diff {
     grid-column: 1 / -1;
     min-width: 0;
+    /* what spans the row takes the row's width and gives the columns none of its own: a
+       long description or a wide table would otherwise widen the shared columns, push
+       the name's column to nothing and lay the text out on one line */
+    contain: inline-size;
   }
 
   /* in the order the row holds them: the description first, under the row's line */
