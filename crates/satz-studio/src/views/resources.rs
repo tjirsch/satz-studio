@@ -4,6 +4,7 @@
 //! Without a provider schema every row is untyped and locked until `update-schema`.
 
 use dioxus::prelude::*;
+use dioxus_primitives::ContentAlign;
 use satz_studio_core::cst::{NodeId, TypedValue};
 use satz_studio_core::edit::Edit;
 use satz_studio_core::model::{AttrRow, EditMode, ResourceKind, ResourceNode, SchemaStatus};
@@ -445,6 +446,7 @@ fn AttrRowView(
             div { class: "attr-row__tools",
                 if !locked {
                     Tip { text: String::from(if in_source { "Back to the typed field: edit the value itself, satz writes its quotes." } else { "Edit the Satz source: the value as the estate file writes it — a string with its quotes, a reference to a param, a named read." }),
+                    align: ContentAlign::End,
                         Button {
                             variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                             size: ButtonSize::Icon,
@@ -459,6 +461,7 @@ fn AttrRowView(
                     }
                 }
                 Tip { text: String::from(if show_raw() { "Hide the line of the estate file." } else { "Show the line of the estate file this value stands on, as written." }),
+                    align: ContentAlign::End,
                     Button {
                         variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                         size: ButtonSize::Icon,
