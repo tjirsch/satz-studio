@@ -141,8 +141,10 @@ the rules that apply to every change, whoever or whatever makes it.
   0034).** `crates/satz-studio/src/components/` is the library's own code, copied by
   `dx components add` and replaced by `dx components update`: never edited by hand. Its
   theme is `crates/satz-studio/assets/dx-components-theme.css`, its icons are Lucide
-  (`dioxus-icons`), its typeface is Geist. `crates/satz-studio/assets/app.css` lays the
-  UI components out and never repaints or re-pads one. What the library has no UI component for
+  (`dioxus-icons`), its typeface is Geist. A requirement is met with a library component, the library's style and its layout first. Where one needs CSS of the app's own — a
+  state the library does not style, a width, a part it has no UI component for — the change
+  says so and writes it in `crates/satz-studio/assets/app.css`, and `docs/ui.md` lists
+  every rule that reaches a library component. What the library has no UI component for
   is the app's own, built from library parts, in `crates/satz-studio/src/widgets/`;
   `docs/ui.md` says which library component each part of the window is. A new control is
   a library component first. The app is run through `dx` (`dx serve --package satz-studio
