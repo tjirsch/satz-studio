@@ -29,7 +29,8 @@ use crate::state::{
 use crate::views::{line_text, value_source};
 use crate::widgets::marks::OneWayBadge;
 use crate::widgets::{
-    Draft, EntryTable, Field, FieldKind, SourceLine, SourceTags, TypedField, source_explanation,
+    Draft, EntryTable, Field, FieldKind, SourceLine, SourceTags, Tip, TypedField,
+    source_explanation,
 };
 
 /// The group a row belongs to: the pack whose question asks for it, else the estate.
@@ -336,27 +337,29 @@ fn ParamRowView(
                     }
                 }
                 if entries.is_none() {
-                Button {
-                    variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                    size: ButtonSize::Icon,
-                    title: if in_source { "Edit as a value" } else { "Edit the Satz source" },
-                    "aria-label": if in_source { "Edit as a value" } else { "Edit the Satz source" },
-                    "aria-pressed": if in_source { "true" } else { "false" },
-                    disabled: value_draft.is_none(),
-                    onclick: move |_| {
-                        mode.set(if mode() == EditMode::Source { EditMode::Value } else { EditMode::Source });
-                    },
-                    Code { size: 16 }
+                Tip { text: String::from(if in_source { "Back to the typed field: edit the value itself, satz writes its quotes." } else { "Edit the Satz source: the value as the estate file writes it — a string with its quotes, a reference to a param, a named read." }),
+                    Button {
+                        variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                        size: ButtonSize::Icon,
+                        "aria-label": if in_source { "Edit as a value" } else { "Edit the Satz source" },
+                        "aria-pressed": if in_source { "true" } else { "false" },
+                        disabled: value_draft.is_none(),
+                        onclick: move |_| {
+                            mode.set(if mode() == EditMode::Source { EditMode::Value } else { EditMode::Source });
+                        },
+                        Code { size: 16 }
+                    }
                 }
                 }
-                Button {
-                    variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                    size: ButtonSize::Icon,
-                    title: "Show the line",
-                    "aria-label": "Show the line",
-                    "aria-pressed": if show_raw() { "true" } else { "false" },
-                    onclick: move |_| show_raw.toggle(),
-                    TextAlignStart { size: 16 }
+                Tip { text: String::from(if show_raw() { "Hide the line of the estate file." } else { "Show the line of the estate file this value stands on, as written." }),
+                    Button {
+                        variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                        size: ButtonSize::Icon,
+                        "aria-label": "Show the line",
+                        "aria-pressed": if show_raw() { "true" } else { "false" },
+                        onclick: move |_| show_raw.toggle(),
+                        TextAlignStart { size: 16 }
+                    }
                 }
             }
         }

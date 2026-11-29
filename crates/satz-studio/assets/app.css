@@ -1170,6 +1170,9 @@ span[data-style][padding="true"] {
   align-items: baseline;
   /* the gap between the name and its line number in value mode (.param-row__name) */
   row-gap: 2px;
+  /* the two text lines take their own height; the tools, taller than a text line, span
+     into the field's row, which is the one that gives */
+  grid-template-rows: auto auto 1fr;
 }
 
 .param-row--source > .param-row__name,
@@ -1211,7 +1214,7 @@ span[data-style][padding="true"] {
 
 .param-row--source > .param-row__tools {
   grid-column: 3;
-  grid-row: 1;
+  grid-row: 1 / span 3;
   align-self: start;
 }
 
