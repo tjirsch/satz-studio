@@ -26,6 +26,7 @@ use crate::components::progress::Progress;
 use crate::state::{
     AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, ToastKind, toast,
 };
+use crate::widgets::CommandButton;
 
 /// The card's line under its title: what the last scan counted, or what the scan is
 /// before it has run.
@@ -60,11 +61,12 @@ pub fn SecurityView() -> Element {
                     CardTitle { "Checkov scan" }
                     CardDescription { "{summary(report, transpiled)}" }
                     CardAction {
-                        Button {
+                        CommandButton {
                             variant: if scan.is_some() { ButtonVariant::Secondary } else { ButtonVariant::Primary },
-                            disabled: scanning || !transpiled,
+                            running: scanning,
+                            disabled: !transpiled,
+                            icon: rsx! { ScanSearch { size: 16 } },
                             onclick: move |_| handle.send(EstateAction::Scan),
-                            ScanSearch { size: 16 }
                             if scan.is_some() { "Scan again" } else { "Scan" }
                         }
                     }

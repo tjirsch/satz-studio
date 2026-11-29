@@ -18,10 +18,13 @@ use dioxus_icons::lucide::{FileOutput, RefreshCw};
 use satz_studio_core::satz::QuestionsFormat;
 use satz_studio_core::satz::export;
 
-use crate::components::button::{Button, ButtonVariant};
+use crate::components::button::ButtonVariant;
 use crate::components::card::{Card, CardContent, CardDescription, CardHeader, CardTitle};
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
-use crate::state::{AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt};
+use crate::state::{
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Running, is_running, start,
+};
+use crate::widgets::CommandButton;
 
 /// The card's title and explanation.
 const TITLE: &str = "Decisions sheet";
@@ -40,6 +43,7 @@ pub fn initial_format(formats: &[QuestionsFormat]) -> Option<String> {
 /// with the name [`export::proposed_name`] gives; the chosen path, with the format's
 /// extension when the name has none, goes to the estate coroutine.
 fn choose_and_export(
+    app: Store<AppStore>,
     handle: Coroutine<EstateAction>,
     dir: PathBuf,
     estate: String,
@@ -54,10 +58,14 @@ fn choose_and_export(
             .save_file()
             .await;
         if let Some(file) = picked {
-            handle.send(EstateAction::Export {
-                out: export::destination(file.path(), &format),
-                format,
-            });
+            start(
+                app,
+                handle,
+                EstateAction::Export {
+                    out: export::destination(file.path(), &format),
+                    format,
+                },
+            );
         }
     });
 }
@@ -69,6 +77,14 @@ pub fn ExportCard() -> Element {
     let formats = app.estate().export_formats().cloned();
     let last = app.estate().last_export().cloned();
     let running = app.estate().running().cloned();
+    // the export to a new file is Export…'s; the one over the last file is Export again's
+    let last_path = last.as_ref().map(|l| l.path.clone());
+    let exporting_new = app
+        .estate()
+        .started()
+        .read()
+        .iter()
+        .any(|k| matches!(k, Running::Export(out) if Some(out) != last_path.as_ref()));
     let mut chosen = use_signal(|| None::<String>);
     let Some(open) = app.open().cloned() else {
         return rsx! {};
@@ -116,28 +132,30 @@ pub fn ExportCard() -> Element {
                     p { class: "export__note", "{d}" }
                 }
                 div { class: "export__actions",
-                    Button {
+                    CommandButton {
+                        running: exporting_new,
                         disabled: running || current.is_none(),
+                        icon: rsx! { FileOutput { size: 16 } },
                         onclick: move |_| {
                             if let Some(format) = current.clone() {
-                                choose_and_export(handle, dir.clone(), estate.clone(), format);
+                                choose_and_export(app, handle, dir.clone(), estate.clone(), format);
                             }
                         },
-                        FileOutput { size: 16 }
                         "Export…"
                     }
                     if let Some(last) = last {
-                        Button {
+                        CommandButton {
                             variant: ButtonVariant::Secondary,
+                            running: is_running(app, &Running::Export(last.path.clone())),
                             disabled: running,
+                            icon: rsx! { RefreshCw { size: 16 } },
                             onclick: {
                                 let last = last.clone();
-                                move |_| handle.send(EstateAction::Export {
+                                move |_| start(app, handle, EstateAction::Export {
                                     format: last.format.clone(),
                                     out: last.path.clone(),
                                 })
                             },
-                            RefreshCw { size: 16 }
                             "Export again"
                         }
                         span { class: "export__last",

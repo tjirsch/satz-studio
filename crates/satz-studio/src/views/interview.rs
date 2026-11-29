@@ -39,15 +39,16 @@ use crate::components::item::{
 };
 use crate::components::progress::Progress;
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, go_to, scroll_to,
-    take_focus,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, Running, estate_writes,
+    go_to, is_running, scroll_to, start, take_focus,
 };
 use crate::views::value_source;
 use crate::widgets::marks::{BlastBadge, OneWayBadge, ReversalBadge};
 #[cfg(test)]
 use crate::widgets::marks::{ONE_WAY_TIP, blast_tip, reversal_tip};
 use crate::widgets::{
-    ActionRow, Draft, FieldKind, RowRole, SwitchRow, Tip, TypedField, value_in_words,
+    ActionRow, CommandButton, Draft, FieldKind, RowRole, Spinner, SwitchRow, Tip, TypedField,
+    value_in_words,
 };
 #[cfg(test)]
 use satz_studio_core::satz::reports::{Blast, Reversal};
@@ -448,7 +449,9 @@ pub fn DecisionsView() -> Element {
     let handle = use_coroutine_handle::<EstateAction>();
     let report = app.estate().questions().cloned();
     let interview = app.estate().interview().cloned();
-    let loading = app.estate().loading().cloned();
+    // a reload, or a write of the estate file in flight or waiting: nothing on the card
+    // writes a second one beside it
+    let loading = app.estate().loading().cloned() || estate_writes(app);
     let mut show_answered = use_signal(|| false);
     let mut walk = use_signal(Walk::default);
     // a link to a question (Estate → Params, Packs) puts it on the card once the report
@@ -558,11 +561,12 @@ pub fn DecisionsView() -> Element {
                         show_answered.set(v);
                     },
                 }
-                Button {
+                CommandButton {
                     variant: ButtonVariant::Secondary,
+                    running: is_running(app, &Running::AcceptDefaults),
                     disabled: loading || offered_defaults == 0,
-                    onclick: move |_| handle.send(EstateAction::AcceptDefaults),
-                    CheckCheck { size: 16 }
+                    icon: rsx! { CheckCheck { size: 16 } },
+                    onclick: move |_| start(app, handle, EstateAction::AcceptDefaults),
                     "Accept {offered_defaults} defaults"
                 }
             }
@@ -593,6 +597,7 @@ pub fn DecisionsView() -> Element {
                         QuestionCard {
                             key: "{card_key(&q, field, in_files.get(&q.subject))}",
                             in_file: in_files.get(&q.subject).cloned(),
+                            running: is_running(app, &Running::Answer(q.subject.clone())),
                             question: q,
                             field,
                             previous_group,
@@ -607,7 +612,7 @@ pub fn DecisionsView() -> Element {
                                 // the write; the reload the write triggers finds the card on
                                 // the question it moved to by subject
                                 walk.write().accept(&questions_now(), show_answered());
-                                handle.send(EstateAction::Answer { subject, value });
+                                start(app, handle, EstateAction::Answer { subject, value });
                             },
                         }
                     },
@@ -657,7 +662,14 @@ pub fn DecisionsView() -> Element {
                                         onaction: move |_| {
                                             walk.write().open(&questions_now(), show_answered(), n);
                                         },
-                                        ItemMedia { {state_icon(q, 20)} }
+                                        ItemMedia {
+                                            // the answer to this question is being written
+                                            if is_running(app, &Running::Answer(q.subject.clone())) {
+                                                Spinner { size: 20 }
+                                            } else {
+                                                {state_icon(q, 20)}
+                                            }
+                                        }
                                         ItemContent {
                                             ItemTitle { "{q.prompt}" }
                                             ItemDescription { "{listed(q, in_files.get(&q.subject))}" }
@@ -718,6 +730,8 @@ fn QuestionCard(
     in_file: Option<InFile>,
     previous_group: Option<String>,
     loading: bool,
+    /// the answer to this question is being written
+    running: bool,
     can_back: bool,
     onback: EventHandler<()>,
     onnext: EventHandler<()>,
@@ -962,10 +976,11 @@ fn QuestionCard(
                     Button { variant: ButtonVariant::Ghost, onclick: move |_| onnext.call(()), "{label}" }
                 }
                 if let Some(p) = now {
-                    Button {
+                    CommandButton {
+                        running: running && p.action == PrimaryAction::Accept,
                         disabled: !p.enabled,
+                        icon: p.icon(16),
                         onclick: move |_| press(),
-                        {p.icon(16)}
                         "{p.label}"
                     }
                 }

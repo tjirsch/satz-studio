@@ -33,26 +33,35 @@ use crate::components::item::{
 use crate::components::progress::Progress;
 use crate::state::{
     AppStore, AppStoreStoreExt, DiagnosticSelection, EstateAction, EstateStoreStoreExt,
-    PackReviewState,
+    PackReviewState, Running, is_running, start,
 };
 use crate::views::commands::{REVIEW_LABEL, copy_to_clipboard};
-use crate::widgets::{ActionRow, SwitchRow};
+use crate::widgets::{ActionRow, CommandButton, SwitchRow};
 
 /// The OS open dialog for the pack, in the directory of the last pack reviewed, else the
 /// estate's library; the chosen file goes to the estate coroutine.
-fn choose_and_review(handle: Coroutine<EstateAction>, start: PathBuf, against: bool) {
+fn choose_and_review(
+    app: Store<AppStore>,
+    handle: Coroutine<EstateAction>,
+    dir: PathBuf,
+    against: bool,
+) {
     spawn(async move {
         let picked = rfd::AsyncFileDialog::new()
             .set_title("Choose the pack to review")
-            .set_directory(&start)
+            .set_directory(&dir)
             .add_filter("Satz", &["satz"])
             .pick_file()
             .await;
         if let Some(file) = picked {
-            handle.send(EstateAction::ReviewPack {
-                pack: file.path().to_path_buf(),
-                against,
-            });
+            start(
+                app,
+                handle,
+                EstateAction::ReviewPack {
+                    pack: file.path().to_path_buf(),
+                    against,
+                },
+            );
         }
     });
 }
@@ -77,10 +86,19 @@ pub fn PackReviewCard() -> Element {
         return rsx! {};
     };
     let presets = open.session.dir.presets_dir();
-    let start = review
+    let dir = review
         .as_ref()
         .and_then(|r| r.pack().parent().map(Path::to_path_buf))
         .unwrap_or_else(|| presets.clone());
+    // a review of a pack the card does not show yet is the one "Choose a pack…" started;
+    // the card's own pack is "Review again"'s
+    let shown = review.as_ref().map(|r| r.pack().to_path_buf());
+    let choosing = app
+        .estate()
+        .started()
+        .read()
+        .iter()
+        .any(|k| matches!(k, Running::Review(p) if Some(p) != shown.as_ref()));
 
     // A message picked in the drawer or in the list scrolls its line of the text into view.
     // The review is peeked: a new review must not scroll to a line the reader left.
@@ -112,13 +130,14 @@ pub fn PackReviewCard() -> Element {
                         disabled: reviewing,
                         onchange: move |v: bool| against.set(v),
                     }
-                    Button {
+                    CommandButton {
+                        running: choosing,
                         disabled: reviewing,
+                        icon: rsx! { FileInput { size: 16 } },
                         onclick: {
-                            let start = start.clone();
-                            move |_| choose_and_review(handle, start.clone(), against())
+                            let dir = dir.clone();
+                            move |_| choose_and_review(app, handle, dir.clone(), against())
                         },
-                        FileInput { size: 16 }
                         "Choose a pack…"
                     }
                 }
@@ -141,14 +160,15 @@ pub fn PackReviewCard() -> Element {
                                 code { "{pack.display()}" }
                                 p { "{error}" }
                             }
-                            Button {
+                            CommandButton {
                                 variant: ButtonVariant::Secondary,
+                                running: is_running(app, &Running::Review(pack.clone())),
                                 disabled: reviewing,
+                                icon: rsx! { RefreshCw { size: 16 } },
                                 onclick: {
                                     let pack = pack.clone();
-                                    move |_| handle.send(EstateAction::ReviewPack { pack: pack.clone(), against: against() })
+                                    move |_| start(app, handle, EstateAction::ReviewPack { pack: pack.clone(), against: against() })
                                 },
-                                RefreshCw { size: 16 }
                                 "Review again"
                             }
                             Button { variant: ButtonVariant::Ghost, onclick: move |_| handle.send(EstateAction::CloseReview), XIcon { size: 16 } "Close" }
@@ -166,6 +186,7 @@ pub fn PackReviewCard() -> Element {
 /// A review satz answered: the verdict, the messages, the text, the two destinations.
 #[component]
 fn Reviewed(reviewed: ReviewedPack, presets: PathBuf, reviewing: bool) -> Element {
+    let app = use_context::<Store<AppStore>>();
     let handle = use_coroutine_handle::<EstateAction>();
     let selection = use_context::<DiagnosticSelection>();
     let r = &reviewed.review;
@@ -208,15 +229,16 @@ fn Reviewed(reviewed: ReviewedPack, presets: PathBuf, reviewing: bool) -> Elemen
                 Info { size: 12 }
                 "{infos} notes"
             }
-            Button {
+            CommandButton {
                 variant: ButtonVariant::Secondary,
+                running: is_running(app, &Running::Review(path.clone())),
                 disabled: reviewing,
+                icon: rsx! { RefreshCw { size: 16 } },
                 onclick: {
                     let path = path.clone();
                     let against = reviewed.against;
-                    move |_| handle.send(EstateAction::ReviewPack { pack: path.clone(), against })
+                    move |_| start(app, handle, EstateAction::ReviewPack { pack: path.clone(), against })
                 },
-                RefreshCw { size: 16 }
                 "Review again"
             }
             Button { variant: ButtonVariant::Ghost, onclick: move |_| handle.send(EstateAction::CloseReview), XIcon { size: 16 } "Close" }
@@ -355,6 +377,7 @@ fn Upstream(reviewed: ReviewedPack) -> Element {
 /// Destination B: the estate's own library, as `<stem>.local.satz`.
 #[component]
 fn Private(reviewed: ReviewedPack, presets: PathBuf, reviewing: bool) -> Element {
+    let app = use_context::<Store<AppStore>>();
     let handle = use_coroutine_handle::<EstateAction>();
     let target = review::local_target(&presets, &reviewed.path);
     let placed = reviewed.is_in_library(&presets);
@@ -380,10 +403,11 @@ fn Private(reviewed: ReviewedPack, presets: PathBuf, reviewing: bool) -> Element
                     Ok(target) => rsx! {
                         p { class: "review__target", "Goes to " code { "{target.display()}" } }
                         div { class: "review__actions",
-                            Button {
+                            CommandButton {
+                                running: is_running(app, &Running::PlacePrivate),
                                 disabled: reviewing,
-                                onclick: move |_| handle.send(EstateAction::PlacePrivate),
-                                ListPlus { size: 16 }
+                                icon: rsx! { ListPlus { size: 16 } },
+                                onclick: move |_| start(app, handle, EstateAction::PlacePrivate),
                                 "Place in the library"
                             }
                         }

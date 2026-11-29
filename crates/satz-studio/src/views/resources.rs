@@ -18,12 +18,13 @@ use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardHeader};
 use crate::state::{
-    AppStore, AppStoreStoreExt, DiagnosticSelection, EstateAction, EstateStoreStoreExt,
+    AppStore, AppStoreStoreExt, DiagnosticSelection, EstateAction, EstateStoreStoreExt, Running,
+    is_running, start,
 };
 use crate::views::{line_text, value_source};
 use crate::widgets::{
-    Draft, Field, FieldKind, SourceLine, SourceTags, Tip, Tree, TreeItem, TypedField,
-    source_explanation,
+    CommandButton, Draft, Field, FieldKind, SourceLine, SourceTags, Spinner, Tip, Tree, TreeItem,
+    TypedField, source_explanation,
 };
 
 /// Branches deeper than this start collapsed.
@@ -190,7 +191,14 @@ pub fn ResourcesPane() -> Element {
                     div { class: "resources__no-schema", role: "alert",
                         Workflow { size: 20 }
                         span { "No provider schema in " code { "{dir}" } ": the rows are untyped and locked. Run update-schema." }
-                        Button { variant: ButtonVariant::Secondary, disabled: loading, onclick: move |_| handle.send(EstateAction::RunCommand(vec!["update-schema".to_string()])), Download { size: 16 } "Run update-schema" }
+                        CommandButton {
+                            variant: ButtonVariant::Secondary,
+                            running: is_running(app, &Running::Command(vec!["update-schema".to_string()])),
+                            disabled: loading || app.estate().running().cloned(),
+                            icon: rsx! { Download { size: 16 } },
+                            onclick: move |_| start(app, handle, EstateAction::RunCommand(vec!["update-schema".to_string()])),
+                            "Run update-schema"
+                        }
                     }
                 }
             }
@@ -349,6 +357,7 @@ fn AttrRowView(
     read_only: bool,
     loading: bool,
 ) -> Element {
+    let app = use_context::<Store<AppStore>>();
     let handle = use_coroutine_handle::<EstateAction>();
     let kind = FieldKind::of_attr(&row.typed);
     let value_draft = kind.and_then(|k| Draft::of_source(&row.value, k));
@@ -364,6 +373,9 @@ fn AttrRowView(
     let in_source = mode() == EditMode::Source || value_draft.is_none();
     let raw_empty = raw().trim().is_empty();
     let node = row.id;
+    // this value's own write is in flight: its field waits for satz, with the spinner
+    let saving = is_running(app, &Running::Value(node));
+    let loading = loading || saving;
     let commit_raw = {
         let given = source.clone();
         move || {
@@ -371,10 +383,14 @@ fn AttrRowView(
             if text.trim().is_empty() || text == given {
                 return;
             }
-            handle.send(EstateAction::CommitEdit(Edit::ReplaceValue {
-                node,
-                value: TypedValue::Raw(text),
-            }));
+            start(
+                app,
+                handle,
+                EstateAction::CommitEdit(Edit::ReplaceValue {
+                    node,
+                    value: TypedValue::Raw(text),
+                }),
+            );
         }
     };
     let flags: Vec<&str> = [
@@ -391,6 +407,9 @@ fn AttrRowView(
             div { class: "attr-row__name",
                 code { "{row.key}" }
                 span { class: "attr-row__line", "line {row.line}" }
+                if saving {
+                    Spinner {}
+                }
                 span { class: "attr-row__type", "{type_label(&row)}" }
                 if !flags.is_empty() {
                     span { class: "attr-row__flags", {flags.join(" · ")} }
@@ -435,7 +454,7 @@ fn AttrRowView(
                         subject: row.key.clone(),
                         disabled: loading,
                         oncommit: move |d: Draft| {
-                            handle.send(EstateAction::CommitEdit(Edit::ReplaceValue { node, value: d.to_typed(k) }));
+                            start(app, handle, EstateAction::CommitEdit(Edit::ReplaceValue { node, value: d.to_typed(k) }));
                         },
                     }
                 }

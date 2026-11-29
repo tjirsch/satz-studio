@@ -41,9 +41,11 @@ use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::progress::Progress;
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, View, mode_of, presets_of,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Running, View, is_running,
+    mode_of, presets_of, start,
 };
 use crate::views::commands::{CommandLog, copy_to_clipboard};
+use crate::widgets::CommandButton;
 
 /// What the estate is, as the Overview reads it. Borrowed rather than cloned: this is
 /// built on every render.
@@ -703,6 +705,8 @@ pub fn OverviewView() -> Element {
     let model = app.estate().model().cloned();
     let questions = app.estate().questions().cloned();
     let last_command = app.estate().last_command().cloned();
+    // a command runs in the estate's log: no remedy starts a second one
+    let running = app.estate().running().cloned();
 
     let facts = identity(
         model.as_deref().map(|m| m.params.as_slice()),
@@ -749,14 +753,16 @@ pub fn OverviewView() -> Element {
                                                     }
                                                 },
                                                 Remedy::Run { label, args } => rsx! {
-                                                    Button {
+                                                    CommandButton {
                                                         key: "{i}",
                                                         variant: if i == 0 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                                        running: is_running(app, &Running::Command(args.clone())),
+                                                        disabled: running,
+                                                        icon: run_icon(&args, 16),
                                                         onclick: {
                                                             let args = args.clone();
-                                                            move |_| handle.send(EstateAction::RunCommand(args.clone()))
+                                                            move |_| start(app, handle, EstateAction::RunCommand(args.clone()))
                                                         },
-                                                        {run_icon(&args, 16)}
                                                         "{label}"
                                                     }
                                                 },
@@ -770,10 +776,12 @@ pub fn OverviewView() -> Element {
                                                     }
                                                 },
                                                 Remedy::InitRepository => rsx! {
-                                                    Button {
+                                                    CommandButton {
                                                         key: "{i}",
-                                                        onclick: move |_| handle.send(EstateAction::InitRepository),
-                                                        GitCommitHorizontal { size: 16 }
+                                                        running: is_running(app, &Running::InitRepository),
+                                                        disabled: running,
+                                                        icon: rsx! { GitCommitHorizontal { size: 16 } },
+                                                        onclick: move |_| start(app, handle, EstateAction::InitRepository),
                                                         "Create the repository"
                                                     }
                                                 },

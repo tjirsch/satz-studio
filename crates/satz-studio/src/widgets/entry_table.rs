@@ -13,12 +13,15 @@ use satz_studio_core::entries::{
 };
 use satz_studio_core::satz::reports::{EntryField, RemoveEntryArgs, RequestRow};
 
-use super::{Field, SwitchRow, TagList, Tip};
+use super::{CommandButton, Field, SwitchRow, TagList, Tip};
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::label::Label;
-use crate::state::{AppStore, AppStoreStoreExt, EntryOp, EstateAction, EstateStoreStoreExt};
+use crate::state::{
+    AppStore, AppStoreStoreExt, EntryOp, EstateAction, EstateStoreStoreExt, Running, is_running,
+    start,
+};
 use crate::views::pack_sources::Refused;
 
 /// The line under a field of the form: the pattern its value matches, and what an empty
@@ -118,10 +121,14 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
     };
     let request = list.request.clone();
     let current = editing();
+    // satz is writing an entry of this list: the dialog that asked keeps its spinner and
+    // stays open until satz has answered and the estate is read again (ADR 0042)
+    let writing = is_running(app, &Running::Entry(request.param.clone()));
+    let busy = asked() || writing;
     let send = use_callback(move |op: EntryOp| {
         app.estate().entry_change().set(None);
         asked.set(true);
-        handle.send(EstateAction::Entry(op));
+        start(app, handle, EstateAction::Entry(op));
     });
     let open_form = use_callback(move |e: Editing| {
         app.estate().entry_change().set(None);
@@ -224,7 +231,7 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
         Dialog {
             open: current.is_some(),
             on_open_change: move |now: bool| {
-                if !now && !asked() {
+                if !now && !busy {
                     editing.set(None);
                 }
             },
@@ -238,7 +245,7 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
                     row_commented: e.key.as_deref().and_then(|k| list.row(k)).is_some_and(|r| matches!(r.origin, Origin::Own { commented: true, .. })),
                     editing: e,
                     refused: refused.clone(),
-                    busy: asked(),
+                    busy,
                     onchange: move |form: Form| {
                         if let Some(mut e) = editing() {
                             e.form = form;
@@ -254,7 +261,7 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
         Dialog {
             open: removing().is_some(),
             on_open_change: move |now: bool| {
-                if !now && !asked() {
+                if !now && !busy {
                     removing.set(None);
                 }
             },
@@ -268,10 +275,11 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
                 }
             }
             div { class: "dialog-actions",
-                Button { variant: ButtonVariant::Ghost, onclick: move |_| removing.set(None), "Cancel" }
-                Button {
+                Button { variant: ButtonVariant::Ghost, disabled: busy, onclick: move |_| removing.set(None), "Cancel" }
+                CommandButton {
                     variant: ButtonVariant::Destructive,
-                    disabled: asked(),
+                    running: busy,
+                    icon: rsx! { Trash2 { size: 16 } },
                     onclick: {
                         let list_name = request.param.clone();
                         move |_| {
@@ -280,7 +288,6 @@ pub fn EntryTable(list: EntryList, #[props(default)] disabled: bool) -> Element 
                             }
                         }
                     },
-                    Trash2 { size: 16 }
                     "Remove"
                 }
             }
@@ -461,15 +468,16 @@ fn EntryForm(
             if let Some(why) = why_not {
                 span { class: "entry-table__supporting", "{why}" }
             }
-            Button { variant: ButtonVariant::Ghost, onclick: move |_| oncancel.call(()), "Cancel" }
-            Button {
-                disabled: busy || op.is_none(),
+            Button { variant: ButtonVariant::Ghost, disabled: busy, onclick: move |_| oncancel.call(()), "Cancel" }
+            CommandButton {
+                running: busy,
+                disabled: op.is_none(),
+                icon: rsx! { Check { size: 16 } },
                 onclick: move |_| {
                     if let Some(op) = op.clone() {
                         onsave.call(op);
                     }
                 },
-                Check { size: 16 }
                 if editing.key.is_some() { "Save" } else { "Add" }
             }
         }

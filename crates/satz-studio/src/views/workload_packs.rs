@@ -47,14 +47,14 @@ use crate::components::collapsible::{Collapsible, CollapsibleContent, Collapsibl
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::progress::Progress;
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, PackOp, SourceOp,
-    edit_file, go_to, scroll_to, take_focus,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, PackOp, Running,
+    SourceOp, edit_file, go_to, is_running, scroll_to, start, take_focus,
 };
 use crate::views::commands::copy_to_clipboard;
 use crate::views::pack_sources::{PackSourcesCard, Sheet};
 use crate::views::publish_pack::PublishDialog;
 use crate::widgets::marks::{AskedBadge, UnmetBadge};
-use crate::widgets::{ChangeDot, Field, HelpButton, Tip};
+use crate::widgets::{ChangeDot, CommandButton, Field, HelpButton, Tip};
 
 /// What gives a value a pack reads, as satz matched the read against the estate: the
 /// group the expander lists it under.
@@ -623,13 +623,13 @@ pub fn WorkloadPacksPane() -> Element {
                     },
                     onclick: move |_| {
                         match confirm() {
-                            Some(Confirm::TakeUpstream(id)) => handle.send(EstateAction::Packs(PackOp::Update {
+                            Some(Confirm::TakeUpstream(id)) => start(app, handle, EstateAction::Packs(PackOp::Update {
                                 which: Which::One(id),
                                 from: None,
                                 take_upstream: true,
                             })),
-                            Some(Confirm::Detach(id)) => handle.send(EstateAction::Packs(PackOp::Detach(id))),
-                            Some(Confirm::RemoveSource(name)) => handle.send(EstateAction::PackSources(SourceOp::Remove(name))),
+                            Some(Confirm::Detach(id)) => start(app, handle, EstateAction::Packs(PackOp::Detach(id))),
+                            Some(Confirm::RemoveSource(name)) => start(app, handle, EstateAction::PackSources(SourceOp::Remove(name))),
                             None => {}
                         }
                         confirm.set(None);
@@ -694,38 +694,41 @@ fn HereCard(
                 code { class: "interfaces__at", "{packs_dir}" }
                 span { class: "grow" }
                 if behind {
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Secondary,
+                        running: is_running(app, &Running::Packs(PackOp::Update { which: Which::All, from: None, take_upstream: false })),
                         disabled: busy,
-                        onclick: move |_| handle.send(EstateAction::Packs(PackOp::Update { which: Which::All, from: None, take_upstream: false })),
-                        RefreshCw { size: 16 }
+                        onclick: move |_| start(app, handle, EstateAction::Packs(PackOp::Update { which: Which::All, from: None, take_upstream: false })),
+                        icon: rsx! { RefreshCw { size: 16 } },
                         "Update all"
                     }
                 }
-                Button {
+                CommandButton {
                     variant: ButtonVariant::Ghost,
+                    running: app.estate().started().read().iter().any(|k| matches!(k, Running::NewPack(_))),
                     disabled: busy,
                     onclick: move |_| {
                         name.set(String::new());
                         creating.set(true);
                     },
-                    FilePlus { size: 16 }
+                    icon: rsx! { FilePlus { size: 16 } },
                     "New pack…"
                 }
-                Button {
+                CommandButton {
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Icon,
                     title: "Reload",
                     "aria-label": "Reload",
+                    running: app.estate().started().read().iter().any(|k| matches!(k, Running::Packs(PackOp::List(_) | PackOp::ListLocal))),
                     disabled: busy,
                     onclick: move |_| {
                         handle.send(EstateAction::Reload);
-                        handle.send(EstateAction::Packs(match app.estate().pack_source().cloned() {
+                        start(app, handle, EstateAction::Packs(match app.estate().pack_source().cloned() {
                             Some(source) => PackOp::List(source),
                             None => PackOp::ListLocal,
                         }));
                     },
-                    RefreshCw { size: 16 }
+                    icon: rsx! { RefreshCw { size: 16 } },
                 }
                 HelpButton { title: "Workload packs",
                     p { "The packs this estate uses come first, then the other files of {packs_dir}. A fetched pack is recorded in origin.toml beside the packs with the name of its source; a pack without a row there is this repository's own, and no fetch and no update writes it." }
@@ -803,7 +806,7 @@ fn HereCard(
                 Button {
                     disabled: busy || checked.is_err(),
                     onclick: move |_| {
-                        handle.send(EstateAction::NewPack(name().trim().to_string()));
+                        start(app, handle, EstateAction::NewPack(name().trim().to_string()));
                         creating.set(false);
                     },
                     Check { size: 16 }
@@ -858,7 +861,9 @@ fn PackLine(
         .as_ref()
         .and_then(|r| r.use_line.clone())
         .filter(|_| !used);
-    let op = |op: PackOp| move |_| handle.send(EstateAction::Packs(op.clone()));
+    let op = |op: PackOp| move |_| start(app, handle, EstateAction::Packs(op.clone()));
+    // the pack command this row started runs: its button shows the spinner
+    let runs = |op: PackOp| is_running(app, &Running::Packs(op));
     let one = Which::One(id.clone());
     rsx! {
         Collapsible {
@@ -945,63 +950,70 @@ fn PackLine(
                 }
                 span { class: "grow" }
                 if state == Some(PackState::Available) {
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Sm,
+                        running: runs(PackOp::Get(one.clone())),
                         disabled: busy,
                         onclick: op(PackOp::Get(one.clone())),
-                        Download { size: 16 }
+                        icon: rsx! { Download { size: 16 } },
                         "Fetch"
                     }
                 }
                 if state == Some(PackState::Behind) {
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Sm,
+                        running: runs(PackOp::Update { which: one.clone(), from: None, take_upstream: false }),
                         disabled: busy,
                         onclick: op(PackOp::Update { which: one.clone(), from: None, take_upstream: false }),
-                        RefreshCw { size: 16 }
+                        icon: rsx! { RefreshCw { size: 16 } },
                         "Update"
                     }
                 }
                 if state == Some(PackState::Edited) {
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Icon,
                         title: "Show the difference to the source's file",
                         "aria-label": "Show the difference to the source's file",
+                        running: runs(PackOp::Update { which: one.clone(), from: None, take_upstream: false }),
                         disabled: busy,
                         onclick: op(PackOp::Update { which: one.clone(), from: None, take_upstream: false }),
-                        Diff { size: 16 }
+                        icon: rsx! { Diff { size: 16 } },
                     }
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Icon,
                         title: "Take the source's file…",
                         "aria-label": "Take the source's file…",
+                        running: runs(PackOp::Update { which: one.clone(), from: None, take_upstream: true }),
                         disabled: busy,
                         onclick: { let id = id.clone(); move |_| confirm.set(Some(Confirm::TakeUpstream(id.clone()))) },
-                        CloudDownload { size: 16 }
+                        icon: rsx! { CloudDownload { size: 16 } },
                     }
                 }
                 if matches!(state, Some(PackState::Edited | PackState::Gone | PackState::Current | PackState::Behind | PackState::NotChecked)) {
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Icon,
                         title: "Keep as own…",
                         "aria-label": "Keep as own…",
+                        running: runs(PackOp::Detach(id.clone())),
                         disabled: busy,
                         onclick: { let id = id.clone(); move |_| confirm.set(Some(Confirm::Detach(id.clone()))) },
-                        Unlink { size: 16 }
+                        icon: rsx! { Unlink { size: 16 } },
                     }
                 }
                 if state == Some(PackState::Own) {
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Icon,
                         title: "Store in a pack source…",
                         "aria-label": "Store in a pack source…",
+                        running: app.estate().started().read().iter().any(|k| matches!(k, Running::Packs(PackOp::Publish { id: p, .. }) if *p == id)),
                         disabled: busy,
+                        icon: rsx! { FolderUp { size: 16 } },
                         onclick: {
                             let id = id.clone();
                             move |_| {
@@ -1009,7 +1021,6 @@ fn PackLine(
                                 publishing.set(Some(id.clone()));
                             }
                         },
-                        FolderUp { size: 16 }
                     }
                 }
                 if let Some(file) = file {

@@ -42,6 +42,7 @@ use tokio_util::sync::CancellationToken;
 use super::SignIn;
 use super::View;
 use super::app_actions::try_close_estate;
+use super::running::Started;
 use super::{
     AppStore, AppStoreStoreExt, CommandOutcome, Door, EstateStore, EstateStoreStoreExt, Exported,
     PackReviewState, ToastKind, strip_ansi, toast, toast_message,
@@ -225,165 +226,183 @@ pub async fn estate_coroutine(
     read_export_formats(&session, app).await;
     let mut running = RunningCommand::default();
     while let Some(action) = rx.next().await {
-        match action {
-            EstateAction::Reload => reload(&session, app).await,
-            EstateAction::RunCommand(args) => {
-                running.started(run_command(&session, app, args, After::Nothing))
-            }
-            EstateAction::RunNoticeCommand(args) => {
-                running.started(notice_command(&session, app, args))
-            }
-            EstateAction::CancelCommand => running.cancel(),
-            EstateAction::Export { format, out } => {
-                let Some(open) = app.open().cloned() else {
-                    toast(app, ToastKind::Error, "no estate is open to export");
-                    continue;
-                };
-                let args = export::args(&open.name, &format, &out);
-                running.started(run_command(
-                    &session,
-                    app,
-                    args,
-                    After::Open(Exported { format, path: out }),
-                ));
-            }
-            EstateAction::OpenInTerminal(args) => open_in_terminal(&session, app, &args),
-            EstateAction::Answer { subject, value } => {
-                let args = InterviewArgs {
-                    answers: BTreeMap::from([(subject, value)]),
-                    ..Default::default()
-                };
-                interview(&session, app, args).await;
-            }
-            EstateAction::AcceptDefaults => {
-                let args = InterviewArgs {
-                    accept_defaults: true,
-                    ..Default::default()
-                };
-                interview(&session, app, args).await;
-            }
-            EstateAction::WritePrerequisites => write_prerequisites(&session, app).await,
-            EstateAction::CommitEdit(edit) => commit_edit(&session, app, edit).await,
-            EstateAction::AddPack(args) => {
-                switch_pack(&session, app, "satz_add_preset", &args).await
-            }
-            EstateAction::RemovePack(args) => {
-                switch_pack(&session, app, "satz_remove_preset", &args).await
-            }
-            EstateAction::Entry(op) => write_entry(&session, app, op).await,
-            EstateAction::MergePresets => {
-                {
-                    let _lock = session.write_lock().await;
-                    merge_presets(&session, app).await;
-                }
-                reload(&session, app).await;
-            }
-            EstateAction::ReviewPack { pack, against } => {
-                if app.estate().reviewing().cloned().is_some() {
-                    toast(app, ToastKind::Info, "a review is already running");
-                    continue;
-                }
-                app.estate()
-                    .reviewing()
-                    .set(Some("a pack is being reviewed"));
-                let session = Arc::clone(&session);
-                spawn(async move {
-                    review_pack(&session, app, pack, against).await;
-                    app.estate().reviewing().set(None);
-                });
-            }
-            EstateAction::PlacePrivate => {
-                if app.estate().reviewing().cloned().is_some() {
-                    toast(app, ToastKind::Info, "a review is already running");
-                    continue;
-                }
-                app.estate()
-                    .reviewing()
-                    .set(Some("a pack is being placed in the preset library"));
-                place_private(&session, app).await;
-                app.estate().reviewing().set(None);
-            }
-            EstateAction::CloseReview => app.estate().review().set(None),
-            EstateAction::Packs(op) => {
-                if app.estate().packs_busy().cloned().is_some() {
-                    toast(app, ToastKind::Info, "a pack command is already running");
-                    continue;
-                }
-                app.estate().packs_busy().set(Some(op.in_flight()));
-                let wrote = workload_packs(&session, app, op).await;
-                app.estate().packs_busy().set(None);
-                // a pack the estate uses may read differently now
-                if wrote {
-                    reload(&session, app).await;
-                }
-            }
-            EstateAction::NewPack(id) => {
-                if app.estate().packs_busy().cloned().is_some() {
-                    toast(app, ToastKind::Info, "a pack command is already running");
-                    continue;
-                }
-                app.estate()
-                    .packs_busy()
-                    .set(Some("a pack is being created"));
-                new_pack(&session, app, &id).await;
-                list_local(&session, app).await;
-                app.estate().packs_busy().set(None);
-            }
-            EstateAction::PackSources(op) => {
-                if app.estate().packs_busy().cloned().is_some() {
-                    toast(app, ToastKind::Info, "a pack command is already running");
-                    continue;
-                }
-                app.estate().packs_busy().set(Some(op.in_flight()));
-                pack_sources(&session, app, op).await;
-                app.estate().packs_busy().set(None);
-            }
-            EstateAction::CheckSignIn => {
-                if app.estate().sign_in().cloned() == Some(SignIn::Checking) {
-                    continue;
-                }
-                app.estate().sign_in().set(Some(SignIn::Checking));
-                let session = Arc::clone(&session);
-                spawn(async move {
-                    let found = check_sign_in(&session).await;
-                    app.estate().sign_in().set(Some(found));
-                });
-            }
-            EstateAction::ReadNeeded => {
-                app.estate().needed().set(None);
-                let session = Arc::clone(&session);
-                spawn(async move {
-                    let read = read_needed(&session).await;
-                    app.estate().needed().set(Some(read));
-                });
-            }
-            EstateAction::Scan => {
-                if app.estate().scanning().cloned() {
-                    continue;
-                }
-                app.estate().scanning().set(true);
-                let session = Arc::clone(&session);
-                spawn(async move {
-                    let scanned = satz_studio_core::satz::scan::scan(&session.cli, &session.main)
-                        .await
-                        .map_err(|e| e.to_string());
-                    app.estate().scan().set(Some(scanned));
-                    app.estate().scanning().set(false);
-                });
-            }
-            EstateAction::InitRepository => running.started(init_repository(&session, app)),
-            // refused while a command runs: closing would kill it with no check and no
-            // restore, and Cancel is the way to stop it
-            EstateAction::Close => {
-                if let Err(why) = try_close_estate(app) {
-                    toast(app, ToastKind::Info, why);
-                }
-            }
-            EstateAction::Switch => match try_close_estate(app) {
-                Ok(()) => app.door().set(Door::Open),
-                Err(why) => toast(app, ToastKind::Info, why),
-            },
+        let mut started = Started::new(app, &action);
+        dispatch(action, &session, app, &mut running, &mut started).await;
+        // an action that ran inline has ended here, however it ended; one that runs in a
+        // task of its own took its key and clears it when the task ends
+        started.end();
+    }
+}
+
+/// One action of the estate coroutine. `started` is the key of the control that started
+/// it, cleared by the caller once this returns — unless a task that outlives this call
+/// took it.
+async fn dispatch(
+    action: EstateAction,
+    session: &Arc<EstateSession>,
+    app: Store<AppStore>,
+    running: &mut RunningCommand,
+    started: &mut Started,
+) {
+    match action {
+        EstateAction::Reload => reload(session, app).await,
+        EstateAction::RunCommand(args) => {
+            running.started(run_command(session, app, args, After::Nothing, started))
         }
+        EstateAction::RunNoticeCommand(args) => {
+            running.started(notice_command(session, app, args, started))
+        }
+        EstateAction::CancelCommand => running.cancel(),
+        EstateAction::Export { format, out } => {
+            let Some(open) = app.open().cloned() else {
+                toast(app, ToastKind::Error, "no estate is open to export");
+                return;
+            };
+            let args = export::args(&open.name, &format, &out);
+            running.started(run_command(
+                session,
+                app,
+                args,
+                After::Open(Exported { format, path: out }),
+                started,
+            ));
+        }
+        EstateAction::OpenInTerminal(args) => open_in_terminal(session, app, &args),
+        EstateAction::Answer { subject, value } => {
+            let args = InterviewArgs {
+                answers: BTreeMap::from([(subject, value)]),
+                ..Default::default()
+            };
+            interview(session, app, args).await;
+        }
+        EstateAction::AcceptDefaults => {
+            let args = InterviewArgs {
+                accept_defaults: true,
+                ..Default::default()
+            };
+            interview(session, app, args).await;
+        }
+        EstateAction::WritePrerequisites => write_prerequisites(session, app).await,
+        EstateAction::CommitEdit(edit) => commit_edit(session, app, edit).await,
+        EstateAction::AddPack(args) => switch_pack(session, app, "satz_add_preset", &args).await,
+        EstateAction::RemovePack(args) => {
+            switch_pack(session, app, "satz_remove_preset", &args).await
+        }
+        EstateAction::Entry(op) => write_entry(session, app, op).await,
+        EstateAction::MergePresets => {
+            {
+                let _lock = session.write_lock().await;
+                merge_presets(session, app).await;
+            }
+            reload(session, app).await;
+        }
+        EstateAction::ReviewPack { pack, against } => {
+            if app.estate().reviewing().cloned().is_some() {
+                toast(app, ToastKind::Info, "a review is already running");
+                return;
+            }
+            app.estate()
+                .reviewing()
+                .set(Some("a pack is being reviewed"));
+            let session = Arc::clone(session);
+            let started = started.take();
+            spawn(async move {
+                review_pack(&session, app, pack, against).await;
+                app.estate().reviewing().set(None);
+                started.end();
+            });
+        }
+        EstateAction::PlacePrivate => {
+            if app.estate().reviewing().cloned().is_some() {
+                toast(app, ToastKind::Info, "a review is already running");
+                return;
+            }
+            app.estate()
+                .reviewing()
+                .set(Some("a pack is being placed in the preset library"));
+            place_private(session, app).await;
+            app.estate().reviewing().set(None);
+        }
+        EstateAction::CloseReview => app.estate().review().set(None),
+        EstateAction::Packs(op) => {
+            if app.estate().packs_busy().cloned().is_some() {
+                toast(app, ToastKind::Info, "a pack command is already running");
+                return;
+            }
+            app.estate().packs_busy().set(Some(op.in_flight()));
+            let wrote = workload_packs(session, app, op).await;
+            app.estate().packs_busy().set(None);
+            // a pack the estate uses may read differently now
+            if wrote {
+                reload(session, app).await;
+            }
+        }
+        EstateAction::NewPack(id) => {
+            if app.estate().packs_busy().cloned().is_some() {
+                toast(app, ToastKind::Info, "a pack command is already running");
+                return;
+            }
+            app.estate()
+                .packs_busy()
+                .set(Some("a pack is being created"));
+            new_pack(session, app, &id).await;
+            list_local(session, app).await;
+            app.estate().packs_busy().set(None);
+        }
+        EstateAction::PackSources(op) => {
+            if app.estate().packs_busy().cloned().is_some() {
+                toast(app, ToastKind::Info, "a pack command is already running");
+                return;
+            }
+            app.estate().packs_busy().set(Some(op.in_flight()));
+            pack_sources(session, app, op).await;
+            app.estate().packs_busy().set(None);
+        }
+        EstateAction::CheckSignIn => {
+            if app.estate().sign_in().cloned() == Some(SignIn::Checking) {
+                return;
+            }
+            app.estate().sign_in().set(Some(SignIn::Checking));
+            let session = Arc::clone(session);
+            spawn(async move {
+                let found = check_sign_in(&session).await;
+                app.estate().sign_in().set(Some(found));
+            });
+        }
+        EstateAction::ReadNeeded => {
+            app.estate().needed().set(None);
+            let session = Arc::clone(session);
+            spawn(async move {
+                let read = read_needed(&session).await;
+                app.estate().needed().set(Some(read));
+            });
+        }
+        EstateAction::Scan => {
+            if app.estate().scanning().cloned() {
+                return;
+            }
+            app.estate().scanning().set(true);
+            let session = Arc::clone(session);
+            spawn(async move {
+                let scanned = satz_studio_core::satz::scan::scan(&session.cli, &session.main)
+                    .await
+                    .map_err(|e| e.to_string());
+                app.estate().scan().set(Some(scanned));
+                app.estate().scanning().set(false);
+            });
+        }
+        EstateAction::InitRepository => running.started(init_repository(session, app, started)),
+        // refused while a command runs: closing would kill it with no check and no
+        // restore, and Cancel is the way to stop it
+        EstateAction::Close => {
+            if let Err(why) = try_close_estate(app) {
+                toast(app, ToastKind::Info, why);
+            }
+        }
+        EstateAction::Switch => match try_close_estate(app) {
+            Ok(()) => app.door().set(Door::Open),
+            Err(why) => toast(app, ToastKind::Info, why),
+        },
     }
 }
 
@@ -947,6 +966,7 @@ fn run_command(
     app: Store<AppStore>,
     args: Vec<String>,
     after: After,
+    started: &mut Started,
 ) -> Option<CancellationToken> {
     if app.estate().running().cloned() {
         toast(app, ToastKind::Info, "a command is already running");
@@ -973,6 +993,7 @@ fn run_command(
     estate.command_log().clear();
     estate.outcome().set(None);
     estate.running().set(true);
+    let started = started.take();
     spawn(async move {
         while let Some(line) = lines.recv().await {
             let clean = match line {
@@ -1018,6 +1039,7 @@ fn run_command(
         }
         estate.outcome().set(Some(outcome));
         estate.running().set(false);
+        started.end();
     });
     Some(token)
 }
@@ -1037,6 +1059,7 @@ fn notice_command(
     session: &Arc<EstateSession>,
     app: Store<AppStore>,
     args: Vec<String>,
+    started: &mut Started,
 ) -> Option<CancellationToken> {
     if app.estate().running().cloned() {
         toast(app, ToastKind::Info, "a command is already running");
@@ -1052,6 +1075,7 @@ fn notice_command(
     estate.running().set(true);
     let session = Arc::clone(session);
     let child = token.clone();
+    let started = started.take();
     spawn(async move {
         let command = format!(
             "satz {}",
@@ -1071,6 +1095,7 @@ fn notice_command(
             .set(Some(delegated_outcome(&carried, &command)));
         estate.running().set(false);
         reload_with(&session, app, carried).await;
+        started.end();
     });
     Some(token)
 }
@@ -1188,6 +1213,7 @@ fn git_line(args: &[String]) -> String {
 fn init_repository(
     session: &Arc<EstateSession>,
     app: Store<AppStore>,
+    started: &mut Started,
 ) -> Option<CancellationToken> {
     if app.estate().running().cloned() {
         toast(app, ToastKind::Info, "a command is already running");
@@ -1240,6 +1266,7 @@ fn init_repository(
     estate.outcome().set(None);
     estate.running().set(true);
     let cancel = token.clone();
+    let started = started.take();
     spawn(async move {
         let outcome = match WorkTree::read(&asked).await {
             WorkTree::Inside => CommandOutcome {
@@ -1255,6 +1282,7 @@ fn init_repository(
         estate.outcome().set(Some(outcome));
         estate.work_tree().set(Some(WorkTree::read(&asked).await));
         estate.running().set(false);
+        started.end();
     });
     Some(token)
 }

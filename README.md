@@ -131,6 +131,12 @@ count of items otherwise — and opens the Overview, and "Messages" opens the Me
 drawer: the messages satz has for the estate, each at its line, and the errors and
 warnings the window reported, with the count of all of them on the button.
 
+A button that starts a satz command shows a spinner in place of its icon while the
+command runs, and is disabled until satz has answered: a second click starts nothing.
+What would conflict with it waits too — another command in the log, another write of the
+estate file, another pack command — and a dialog whose button started it stays open
+until satz answers.
+
 What a command or a write reports arrives as a toast. A note is its own text. Errors and
 warnings are counted, not quoted — "1 error", "2 errors · 3 warnings" — and the Messages
 drawer holds their text.

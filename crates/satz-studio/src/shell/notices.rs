@@ -22,8 +22,12 @@ use dioxus_icons::lucide::{Check, ExternalLink, Play};
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::dialog::{Dialog, DialogTitle};
-use crate::state::{AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, View};
+use crate::state::{
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Running, View, estate_writes,
+    is_running, start,
+};
 use crate::views::commands::runs_in_terminal;
+use crate::widgets::CommandButton;
 
 /// The placeholder satz writes where the estate file goes in a notice's command.
 const ESTATE: &str = "<estate>";
@@ -130,9 +134,18 @@ pub fn NoticeDialog() -> Element {
                 if let Ok(args) = command.clone() {
                     {
                         let in_terminal = runs_in_terminal(&args);
+                        let icon = if in_terminal {
+                            rsx! { ExternalLink { size: 16 } }
+                        } else {
+                            rsx! { Play { size: 16 } }
+                        };
                         rsx! {
-                            Button {
+                            CommandButton {
                                 variant: ButtonVariant::Secondary,
+                                running: is_running(app, &Running::Command(args.clone())),
+                                // a command runs in the estate's log already
+                                disabled: !in_terminal && app.estate().running().cloned(),
+                                icon: icon.clone(),
                                 onclick: move |_| {
                                     app.estate().notices_open().set(false);
                                     if in_terminal {
@@ -143,27 +156,24 @@ pub fn NoticeDialog() -> Element {
                                         // own row: a live run nobody can watch is worse than a
                                         // destination the operator did not ask for
                                         app.nav().set(View::Overview);
-                                        handle.send(EstateAction::RunNoticeCommand(args.clone()));
+                                        start(app, handle, EstateAction::RunNoticeCommand(args.clone()));
                                     }
                                 },
-                                if in_terminal {
-                                    ExternalLink { size: 16 }
-                                } else {
-                                    Play { size: 16 }
-                                }
                                 "Run it"
                             }
                         }
                     }
                 }
-                Button {
+                CommandButton {
+                    running: is_running(app, &Running::Answer(param.clone())),
+                    disabled: estate_writes(app),
+                    icon: rsx! { Check { size: 16 } },
                     onclick: move |_| {
-                        handle.send(EstateAction::Answer {
+                        start(app, handle, EstateAction::Answer {
                             subject: param.clone(),
                             value: serde_json::Value::Bool(true),
                         });
                     },
-                    Check { size: 16 }
                     "I ran it"
                 }
             }

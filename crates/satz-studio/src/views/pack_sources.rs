@@ -28,9 +28,10 @@ use crate::components::item::{
 use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, PackOp, SourceOp,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, PackOp, Running, SourceOp,
+    is_running, start,
 };
-use crate::widgets::{ActionRow, Field, HelpButton};
+use crate::widgets::{ActionRow, CommandButton, Field, HelpButton};
 
 /// The kinds of source the form adds, in the order their buttons stand.
 const KINDS: [&str; 2] = ["github", "folder"];
@@ -118,6 +119,16 @@ pub fn Refused(said: String) -> Element {
     }
 }
 
+/// What a source row's Update asks: every pack fetched from `source` fetched again, a pack
+/// edited here left as it is.
+fn update_op(source: &str) -> PackOp {
+    PackOp::Update {
+        which: Which::All,
+        from: Some(source.to_string()),
+        take_upstream: false,
+    }
+}
+
 /// The sources card. `sheet` is which of its dialogs stands; `confirm_remove` asks before
 /// a source leaves `config.toml`.
 #[component]
@@ -169,6 +180,13 @@ pub fn PackSourcesCard(
         &path(),
         folder().as_ref(),
     );
+    // satz pack-source add runs: the form keeps its spinner and stays open until satz answers
+    let adding = app
+        .estate()
+        .started()
+        .read()
+        .iter()
+        .any(|k| matches!(k, Running::Sources(SourceOp::Add(_))));
     let refused = match &change {
         Some(Err(said)) => Some(said.clone()),
         _ => None,
@@ -216,7 +234,7 @@ pub fn PackSourcesCard(
                                     selected: chosen,
                                     onaction: move |_| {
                                         if !busy {
-                                            handle.send(EstateAction::Packs(PackOp::List(list_name.clone())));
+                                            start(app, handle, EstateAction::Packs(PackOp::List(list_name.clone())));
                                             sheet.set(Sheet::Closed);
                                         }
                                     },
@@ -226,37 +244,35 @@ pub fn PackSourcesCard(
                                         ItemDescription { "{supporting}" }
                                     }
                                     ItemActions {
-                                        Button {
+                                        CommandButton {
                                             variant: ButtonVariant::Ghost,
                                             size: ButtonSize::Icon,
                                             title: "Update the packs fetched from {row.name}",
                                             "aria-label": "Update the packs fetched from {row.name}",
+                                            running: is_running(app, &Running::Packs(update_op(&row.name))),
                                             disabled: busy,
+                                            icon: rsx! { RefreshCw { size: 16 } },
                                             // the button's own key and click stay the button's
                                             onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                                             onclick: move |e: MouseEvent| {
                                                 e.stop_propagation();
-                                                handle.send(EstateAction::Packs(PackOp::Update {
-                                                    which: Which::All,
-                                                    from: Some(update_name.clone()),
-                                                    take_upstream: false,
-                                                }));
+                                                start(app, handle, EstateAction::Packs(update_op(&update_name)));
                                             },
-                                            RefreshCw { size: 16 }
                                         }
                                         if !row.builtin {
-                                            Button {
+                                            CommandButton {
                                                 variant: ButtonVariant::Ghost,
                                                 size: ButtonSize::Icon,
                                                 title: "Remove the pack source",
                                                 "aria-label": "Remove the pack source",
+                                                running: is_running(app, &Running::Sources(SourceOp::Remove(row.name.clone()))),
                                                 disabled: busy,
+                                                icon: rsx! { Trash2 { size: 16 } },
                                                 onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                                                 onclick: move |e: MouseEvent| {
                                                     e.stop_propagation();
                                                     confirm_remove.call(remove_name.clone());
                                                 },
-                                                Trash2 { size: 16 }
                                             }
                                         }
                                     }
@@ -342,7 +358,8 @@ pub fn PackSourcesCard(
             open: sheet() == Sheet::Add,
             on_open_change: move |now: bool| {
                 let shown = *sheet.peek();
-                if !now && let Some(next) = on_own_close(shown, Sheet::Add, Sheet::Manage) {
+                // the form stays while satz adds the source
+                if !now && !adding && let Some(next) = on_own_close(shown, Sheet::Add, Sheet::Manage) {
                     sheet.set(next);
                 }
             },
@@ -423,19 +440,20 @@ pub fn PackSourcesCard(
                 }
             }
             div { class: "dialog-actions",
-                Button { variant: ButtonVariant::Ghost, onclick: move |_| sheet.set(Sheet::Manage), "Cancel" }
-                Button {
+                Button { variant: ButtonVariant::Ghost, disabled: adding, onclick: move |_| sheet.set(Sheet::Manage), "Cancel" }
+                CommandButton {
+                    running: adding,
                     disabled: busy || ready.is_none(),
+                    icon: rsx! { Check { size: 16 } },
                     onclick: {
                         let ready = ready.clone();
                         move |_| {
                             if let Some(source) = ready.clone() {
                                 asked.set(Some(source.name.clone()));
-                                handle.send(EstateAction::PackSources(SourceOp::Add(source)));
+                                start(app, handle, EstateAction::PackSources(SourceOp::Add(source)));
                             }
                         }
                     },
-                    Check { size: 16 }
                     "Add"
                 }
             }
