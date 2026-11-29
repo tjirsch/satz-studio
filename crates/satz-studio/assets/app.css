@@ -1,12 +1,13 @@
 /* app.css — the layout of the window and its views. Every color, radius and control
    style comes from the Dioxus component library and its theme (dx-components-theme.css);
    this file arranges them: the top bar over the view, the path bar and the drawer under
-   it, the columns and rows inside a view. It never restyles a library component by its
-   class — `dx` renames the components' classes when it builds, so a rule aimed at one
-   would not even match. Four rules reach a component by the attributes it writes, each
-   where it stands: a card's content as a column with a gap, a badge on one line, the
-   sidebar's width, and a row of the Decisions list — the one place colors are set on a
-   component (docs/ui.md, Layout).
+   it, the columns and rows inside a view. The library component, its style and its layout come
+   first; where a requirement needs CSS of the app's own, it is written here and named in
+   docs/ui.md (Layout). No rule aims at a library component's class — `dx` renames the
+   components' classes when it builds, so such a rule would not even match. Four rules
+   reach a component by the attributes it writes: a card's content as a column with a
+   gap, a badge on one line, the sidebar's width, and a row that is clicked — the one
+   place colors are set on a component.
    The elements that are the app's own (the tree, the connector tree, the command
    log, the estate map) take their colors from the theme's variables. */
 
@@ -1373,23 +1374,28 @@ span[data-style][padding="true"] {
   overflow-y: auto;
 }
 
-/* A question in the list opens on the card when clicked; the one on the card carries the
-   theme's focus blue, tinted behind it and drawn round it, in light and dark alike. */
-.interview__list [data-slot="item"] {
+/* A row that is clicked (the `ActionRow` widget over the library's `Item`: a command in
+   the palette, a question, a message, a pack source) shows it: the pointer, a background
+   while the pointer is over it, and — the selected one — the theme's focus blue, tinted
+   behind it and drawn round it, in light and dark alike. The library styles no selected
+   state on an `Item`, so these colors are the app's own, from the theme's variables. */
+[data-slot="item"][role="option"],
+[data-slot="item"][role="button"] {
   cursor: pointer;
 }
 
-.interview__list [data-slot="item"]:hover {
+[data-slot="item"][role="option"]:hover,
+[data-slot="item"][role="button"]:hover {
   background: var(--primary-color-5);
 }
 
-.interview__list [data-slot="item"][data-selected="true"] {
+[data-slot="item"][data-selected="true"] {
   background: color-mix(in srgb, var(--focused-border-color) 18%, transparent);
   border-color: var(--focused-border-color);
   color: var(--secondary-color-1);
 }
 
-.interview__list [data-selected="true"] [data-slot="item-description"] {
+[data-slot="item"][data-selected="true"] [data-slot="item-description"] {
   color: var(--secondary-color-3);
 }
 

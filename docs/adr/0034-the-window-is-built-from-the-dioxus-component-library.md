@@ -1,6 +1,6 @@
 # 0034 — the window is built from the Dioxus component library
 
-- **Status:** accepted
+- **Status:** accepted; amended 2026-11-29 (below)
 - **Date:** 2026-11-20
 - **Deciders:** the maintainer
 
@@ -123,3 +123,16 @@ they decided them.
 - **Bad:** a young library pinned to a commit; fewer UI components than Material describes,
   so the tree, the connector tree and the typed field stay the app's own; the app is run
   through `dx`.
+
+## Amendment (2026-11-29)
+
+"`assets/app.css` lays out and does not restyle" read as a ban, and the stylesheet's
+colors on the selected row of a list were reported as breaking it. The rule is an order,
+not a ban: a requirement is met with a library component, the library's style and its layout
+first; where it needs CSS of the app's own — a state the library does not style, a
+width, a part the library has no UI component for — the change says so and writes it, and
+`docs/ui.md` (Layout) names every rule that reaches a library component. The library's
+copied code under `src/components/` stays unedited either way.
+
+The first such rule past layout is the row that is clicked: the library's `Item` has no
+selected state, and a list that holds a selection shows it with the theme's focus color.
