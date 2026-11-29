@@ -48,7 +48,7 @@ below).
 
 ## Development setup
 
-1. **Rust stable.** `rust-toolchain.toml` selects it; the workspace needs 1.88 or
+1. **Rust stable.** `rust-toolchain.toml` selects it; the workspace needs 1.90 or
    newer.
 2. **The submodule.** `vendor/satz` is the one pin: satz-core is a path dependency
    into it, and the presets, the smoke estates and the provider-schema fixture the

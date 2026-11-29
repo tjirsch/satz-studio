@@ -448,7 +448,7 @@ in front of apply and bootstrap, which satz refuses.
 
 ## Build and run from source
 
-Rust 1.88 or newer (`rust-toolchain.toml` selects stable). On Linux the build needs
+Rust 1.90 or newer (`rust-toolchain.toml` selects stable). On Linux the build needs
 `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 
 ```sh
