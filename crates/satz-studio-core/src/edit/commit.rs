@@ -1,6 +1,6 @@
 //! The write discipline: the hash on disk must be the session's, the new text goes to
-//! a temp file beside the real one, the checker judges the temp file, the rename lands
-//! it. A refusal leaves the real file untouched and no temp file behind.
+//! a temp file beside the real one, the checker judges the temp file, the hash on disk
+//! is compared again, the rename lands it. A refusal leaves the real file untouched and no temp file behind.
 
 use std::path::{Path, PathBuf};
 
@@ -33,6 +33,18 @@ pub(super) async fn commit(
         }
         Err(CheckFailure::Failed(e)) => return Err(discard(&tmp, CommitError::Satz(e))),
     };
+    // The check took its time: the file is compared once more before it is replaced, so
+    // a write that landed while satz judged the temp file is a rollback and not a loss.
+    match read(&path) {
+        Ok(now) if sha256_hex(&now) == session.sha256() => {}
+        Ok(_) => {
+            return Err(discard(
+                &tmp,
+                CommitError::Rollback(Rollback::ChangedOnDisk),
+            ));
+        }
+        Err(e) => return Err(discard(&tmp, e)),
+    }
     if let Err(e) = std::fs::rename(&tmp, &path) {
         return Err(discard(&tmp, io(&path, e)));
     }

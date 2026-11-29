@@ -497,9 +497,11 @@ value }`:
 
 1. `EditSession::open(path)` refuses a file that is not `.satz`, makes the path
    absolute, and records the bytes, their sha256 and the `Cst`. The estate coroutine's
-   `commit_edit` opens the session when the commit starts, under the write lock: the
-   bytes and the hash are the file's as read then, and the `node` of an
-   `Edit::ReplaceValue` is an index into the tree the view holds from the last reload.
+   `commit_edit` opens it with `EditSession::open_as_seen(path, seen)` under the write
+   lock, `seen` being the text of the tree the views hold from the last reload: the
+   `node` of an `Edit::ReplaceValue` is an index into that tree, so a file that is not
+   that text byte for byte is `EditError::ChangedSinceRead` — nothing is written, the
+   estate is read again, and the edit is made once more on what the file holds.
 2. `EditSession::apply(edits)` renders each value with `render_value` in the
    `style_of` its node and splices it over the node's span only; a param the block does
    not bind is appended before its `}` as satz's `bind` appends it, and the params block
@@ -517,11 +519,12 @@ value }`:
    the extension satz's CLI reads (it refuses any other); `Checker::check(tmp)` runs;
    a refusal deletes the temp file and is `Rollback::Check` with every message
    re-pointed from the temp path to the real one (`Diagnostic::repoint`); a checker
-   that could not run deletes it and is `CommitError::Satz`; the temp file is renamed
-   over the real one, which is read again and hashed — a hash that is not the written
-   text's is `CommitError::Overwritten`; `Committed { path, sha256,
-   summary }` is the next session's snapshot. The hash on disk is compared once, before
-   the temp file is written.
+   that could not run deletes it and is `CommitError::Satz`; the hash on disk is
+   compared with the session's a second time, since the check took its time — a file
+   written meanwhile deletes the temp file and is `Rollback::ChangedOnDisk`, the other
+   write kept; the temp file is renamed over the real one, which is read again and
+   hashed — a hash that is not the written text's is `CommitError::Overwritten`;
+   `Committed { path, sha256, summary }` is the next session's snapshot.
 
 `McpChecker` calls `satz_transpile_check {estate}` over the session and types its
 `CompileSummary`; `CliChecker` runs `satz --config <dir> transpile <path> --check
@@ -563,8 +566,9 @@ call and decides what stands, whatever the call comes to (`Delegated`):
   with its path. A tool that refuses has not necessarily written nothing, so the
   comparison runs on every refusal.
 
-Writing the recorded bytes back is a plain write over the real file (`std::fs::write`),
-not a temp file and a rename, and the record is of the main file alone.
+The recorded bytes go back through `<file name>.studio-restore` beside the file and a
+rename over it, so the estate file is whole at every moment; the name does not end in
+`.satz` and declares no estate while it stands. The record is of the main file alone.
 
 `NotLanded::message` is what the operator reads: satz's sentence (or the tool's name
 and the error), followed, when the bytes were put back, by "satz refused and had

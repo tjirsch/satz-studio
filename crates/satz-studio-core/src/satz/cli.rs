@@ -48,6 +48,7 @@ impl SatzCli {
             .arg(&self.config_dir)
             .args(args)
             .current_dir(&self.config_dir)
+            .stdin(Stdio::null())
             .kill_on_drop(true);
         cmd
     }
@@ -89,7 +90,10 @@ impl SatzCli {
         cancel: CancellationToken,
     ) -> Result<ExitStatus, SatzError> {
         let mut cmd = Command::new(satz);
-        cmd.args(args).current_dir(dir).kill_on_drop(true);
+        cmd.args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
         stream(cmd, format!("satz {}", args.join(" ")), out, cancel).await
     }
 

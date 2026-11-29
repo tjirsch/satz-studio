@@ -156,3 +156,23 @@ async fn a_call_that_landed_and_whose_check_refuses_is_rolled_back() {
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), BEFORE);
 }
+
+/// The restore goes through a file beside the estate file and a rename over it; nothing
+/// of it is left once the bytes are back.
+#[tokio::test]
+async fn a_restore_leaves_the_recorded_bytes_and_nothing_beside_them() {
+    let (dir, path) = estate();
+    let snapshot = Snapshot::take(&path).unwrap();
+    let call = async {
+        std::fs::write(&path, AFTER).unwrap();
+        Ok(refused())
+    };
+    let n = not_landed(snapshot.delegate(call, &Unreached).await);
+    assert!(matches!(n.restore, Restore::Restored(_)), "{n:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), BEFORE);
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["new.satz"], "{names:?}");
+}

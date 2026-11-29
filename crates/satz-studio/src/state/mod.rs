@@ -228,8 +228,8 @@ impl View {
 pub enum Door {
     /// `satz init` in a folder that holds no estate yet
     Create,
-    /// `satz import` over a state file, a live scope, Terraform HCL or a legacy YAML
-    /// file — with `satz init` first when the folder is not an estate yet
+    /// `satz import` over a state file, a live scope or Terraform HCL — with
+    /// `satz init` first when the folder is not an estate yet
     Import,
     /// a folder walked for the estates already in it
     #[default]
@@ -263,7 +263,7 @@ impl Door {
                 "A new estate, made by satz init: the config, the directories and the estate file, with what your sign-in answers already in it."
             }
             Door::Import => {
-                "An estate made by satz import out of what exists: a tofu show -json document, a live organization, folder or project, Terraform HCL, or a legacy YAML file."
+                "An estate made by satz import out of what exists: a tofu show -json document, a live organization, folder or project, or Terraform HCL."
             }
             Door::Open => "An estate that is already on disk: choose the folder that holds it.",
         }

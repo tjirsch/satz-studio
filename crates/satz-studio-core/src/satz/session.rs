@@ -309,8 +309,14 @@ fn open_in_terminal(script: &Path) -> Result<(), SatzError> {
 
 #[cfg(target_os = "windows")]
 fn open_in_terminal(script: &Path) -> Result<(), SatzError> {
+    use std::os::windows::process::CommandExt;
+    // `start` reads its first QUOTED word as the window's title and an unquoted one as
+    // the program, and the standard library quotes an argument only when it holds a
+    // space: the title is given raw, with its quotes.
     let status = std::process::Command::new("cmd")
-        .args(["/c", "start", "satz", "cmd", "/k"])
+        .args(["/c", "start"])
+        .raw_arg("\"satz\"")
+        .args(["cmd", "/k"])
         .arg(script)
         .status()
         .map_err(|e| SatzError::Io {
@@ -319,7 +325,7 @@ fn open_in_terminal(script: &Path) -> Result<(), SatzError> {
         })?;
     if !status.success() {
         return Err(SatzError::Exit {
-            command: format!("cmd /c start satz cmd /k {}", script.display()),
+            command: format!("cmd /c start \"satz\" cmd /k {}", script.display()),
             status,
             stderr: String::new(),
         });

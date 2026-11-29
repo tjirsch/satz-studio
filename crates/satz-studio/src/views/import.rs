@@ -559,7 +559,7 @@ fn ImportReportCard(report: ImportReport, outcome: Option<CommandOutcome>) -> El
                 if let (true, Some(handle)) = (ok, estate) {
                     div { class: "import__next",
                         p { class: "import__note",
-                            "satz says it itself: review the file, then transpile and plan. The check is one click and its output is in Checks, where the transpile and the catalogs live; the plan is in Apply."
+                            "satz says it itself: review the file, then transpile and plan. The check is one click, and its output and the plan are in Apply."
                         }
                         Button {
                             onclick: move |_| {

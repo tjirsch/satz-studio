@@ -151,7 +151,13 @@ pub fn ParamsPane() -> Element {
                 Card {
                     CardContent { class: "params__empty",
                         SlidersHorizontal { size: 48, class: "placeholder__icon" }
-                        p { "The estate binds no param that is not a pack choice; the Presets destination has those." }
+                        p {
+                            if model.packs.has_presets() {
+                                "The estate binds no param that is not a pack choice; the Presets destination has those."
+                            } else {
+                                "The estate binds no param."
+                            }
+                        }
                     }
                 }
             }

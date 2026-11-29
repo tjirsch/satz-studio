@@ -14,3 +14,4 @@ CLAUDE.local.md
 .mcp.json
 # the bundle output of `dx bundle`
 /dist/
+*.studio-restore

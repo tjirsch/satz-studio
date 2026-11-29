@@ -50,6 +50,10 @@ pub enum EditError {
     ChangedElsewhere { line: u32 },
     #[error("{0}: not a `.satz` file — satz reads no other")]
     NotSatz(PathBuf),
+    #[error(
+        "{0} changed on disk since it was read — the edit was made on text that is no longer the file's"
+    )]
+    ChangedSinceRead(PathBuf),
     #[error("two edits target {0} — refused")]
     Duplicate(String),
     #[error("node {inner} lies inside node {outer}, and both are edited — refused")]
@@ -166,6 +170,17 @@ impl EditSession {
             sha256,
             cst,
         })
+    }
+    /// [`EditSession::open`], refused when the file is not `seen` byte for byte: the
+    /// text the edit was made on — the one a view rendered, whose node ids the edit
+    /// carries. A node id is an index into that text's tree, so on any other text it
+    /// names another node; the file changed on disk is a refusal, never a merge.
+    pub fn open_as_seen(path: &Path, seen: &str) -> Result<EditSession, EditError> {
+        let session = EditSession::open(path)?;
+        if session.original != seen {
+            return Err(EditError::ChangedSinceRead(session.path));
+        }
+        Ok(session)
     }
     pub fn path(&self) -> &Path {
         &self.path

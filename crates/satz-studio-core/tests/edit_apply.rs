@@ -219,6 +219,7 @@ fn a_node_that_is_not_a_value_is_refused() {
 fn a_raw_value_that_breaks_the_structure_is_refused() {
     let s = showcase();
     let id = support::param_value(s.cst(), "customer_id");
+    let at = s.cst().node(id).line;
     let err = s
         .apply(&[Edit::ReplaceValue {
             node: id,
@@ -226,10 +227,8 @@ fn a_raw_value_that_breaks_the_structure_is_refused() {
         }])
         .unwrap_err();
     assert!(
-        matches!(
-            err,
-            EditError::Syntax { .. } | EditError::ChangedElsewhere { line: 13 }
-        ),
+        matches!(&err, EditError::Syntax { .. })
+            || matches!(&err, EditError::ChangedElsewhere { line } if *line == at),
         "{err}"
     );
     let err = s
