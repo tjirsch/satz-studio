@@ -10,6 +10,7 @@ mod app_actions;
 mod estate_actions;
 mod install;
 mod pace;
+mod running;
 mod toast;
 
 use std::collections::VecDeque;
@@ -46,6 +47,7 @@ pub use pace::{
     ahead_sentence, install_offer, newer_satz_sentence, satz_available, satz_notice,
     satz_release_sentence, studio_available, studio_look_sentence, window_title,
 };
+pub use running::{Running, estate_writes, is_running, start};
 pub use toast::{Toast, ToastKind};
 
 /// Where the satz binary stands, as the app coroutine found it at startup and after
@@ -427,6 +429,10 @@ pub struct EstateStore {
     pub scan: Option<Result<satz_studio_core::satz::reports::ScanReport, String>>,
     /// a scan is running
     pub scanning: bool,
+    /// the actions a control started and satz has not answered yet, by the key the
+    /// control reads ([`running::start`]): marked by the click, cleared by the estate
+    /// coroutine when the action ends, whether it wrote, failed or was refused (ADR 0042)
+    pub started: Vec<Running>,
 }
 
 /// The sign-in check of the Apply destination.

@@ -10,6 +10,7 @@ use crate::state::{
     newer_satz_sentence, satz_notice, studio_available, studio_look_sentence, toast,
     update_refused,
 };
+use crate::widgets::CommandButton;
 
 /// A full-width banner while satz cannot be used as it stands, naming what can be done; a
 /// thin progress line while it is being located; nothing once it is found.
@@ -74,20 +75,21 @@ fn ErrorBanner(text: String, update: bool, install: bool) -> Element {
             CircleAlert { size: 16 }
             span { class: "banner__text", "{text}" }
             if update {
-                Button {
+                CommandButton {
                     class: "banner__action",
-                    disabled: updating || waits.is_some(),
+                    running: updating,
+                    disabled: waits.is_some(),
                     title: waits.clone().unwrap_or_default(),
                     onclick: move |_| handle.send(AppAction::UpdateSatz { check_only: false }),
-                    if updating { "Updating satz…" } else { "Update satz" }
+                    "Update satz"
                 }
             }
             if install {
-                Button {
+                CommandButton {
                     class: "banner__action",
-                    disabled: installing,
+                    running: installing,
                     onclick: move |_| handle.send(AppAction::InstallSatz),
-                    if installing { "Installing satz…" } else { "Install satz" }
+                    "Install satz"
                 }
                 if installing {
                     Button { variant: ButtonVariant::Ghost, class: "banner__action", onclick: move |_| handle.send(AppAction::CancelInstall), "Cancel" }

@@ -28,6 +28,7 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardDescription, CardHeader};
 use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, ToastKind, toast};
 use crate::views::commands::copy_to_clipboard;
+use crate::widgets::CommandButton;
 
 /// What the last `--write` on one card came to, in satz's own words.
 #[derive(Clone, PartialEq)]
@@ -197,7 +198,10 @@ fn ClientCard(client: Client) -> Element {
         _ => None,
     };
     // a configuration is being written — this client's or the other's: no second write
-    let configuring = app.estate().configuring().cloned().is_some();
+    let writing = app.estate().configuring().cloned();
+    let configuring = writing.is_some();
+    // the write going on is this card's: its button shows the spinner
+    let mine = writing == Some(client.label());
 
     rsx! {
         Card { class: "agent__card",
@@ -223,10 +227,11 @@ fn ClientCard(client: Client) -> Element {
                     },
                 }
                 div { class: "agent__actions",
-                    Button {
+                    CommandButton {
+                        running: mine,
                         disabled: configuring,
+                        icon: rsx! { Cog { size: 16 } },
                         onclick: move |_| write.call(Run::Write),
-                        Cog { size: 16 }
                         "Configure {client.label()}"
                     }
                     Button {
@@ -259,10 +264,11 @@ fn ClientCard(client: Client) -> Element {
                             pre { "{said.text}" }
                             if said.offer_force && !differs {
                                 div { class: "agent__actions",
-                                    Button {
+                                    CommandButton {
+                                        running: mine,
                                         disabled: configuring,
+                                        icon: rsx! { SaveAll { size: 16 } },
                                         onclick: move |_| write.call(Run::Replace),
-                                        SaveAll { size: 16 }
                                         "Replace it"
                                     }
                                 }

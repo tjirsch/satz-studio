@@ -23,7 +23,7 @@ use crate::components::card::{Card, CardContent, CardDescription, CardHeader};
 use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{AppAction, AppStore, AppStoreStoreExt, CreateStoreStoreExt, run_line};
-use crate::widgets::{Field, SwitchRow, TagList};
+use crate::widgets::{CommandButton, Field, SwitchRow, TagList};
 
 /// The provider set `satz init --defaults` knows; it expands to `google` and
 /// `google-beta` and fetches the schema of each with the tf tool.
@@ -300,15 +300,16 @@ pub fn CreateEstate() -> Element {
 
                     code { class: "create__preview", "{preview}" }
                     div { class: "create__actions",
-                        Button {
+                        CommandButton {
+                            running,
                             disabled: !ready,
+                            icon: rsx! { HousePlus { size: 16 } },
                             onclick: move |_| {
                                 handle.send(AppAction::CreateEstate {
                                     dir: PathBuf::from(&dir),
                                     options: run.clone(),
                                 });
                             },
-                            HousePlus { size: 16 }
                             "Create"
                         }
                         Button {

@@ -15,8 +15,11 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::progress::Progress;
 use crate::components::radio_group::{RadioGroup, RadioItem};
-use crate::state::{AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, PackOp};
+use crate::state::{
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, PackOp, Running, start,
+};
 use crate::views::pack_sources::{Refused, Sheet};
+use crate::widgets::CommandButton;
 
 /// The dialog, open while `publishing` names a pack. `sheet` is the pack sources' dialog,
 /// opened on the form that adds one when the estate has no folder source.
@@ -48,7 +51,15 @@ pub fn PublishDialog(
     let Some(id) = publishing() else {
         return rsx! {};
     };
+    // satz publish-pack runs on this pack: Store or Overwrite keeps its spinner, and the
+    // dialog stays open until satz answers
+    let storing = app.estate().started().read().iter().any(
+        |k| matches!(k, Running::Packs(PackOp::Publish { id: running, .. }) if *running == id),
+    );
     let mut close = move || {
+        if storing {
+            return;
+        }
         asked.set(None);
         confirming.set(false);
         chosen.set(None);
@@ -75,7 +86,11 @@ pub fn PublishDialog(
     let mut run = move |id: String, source: String, force: bool| {
         asked.set(Some(id.clone()));
         confirming.set(false);
-        handle.send(EstateAction::Packs(PackOp::Publish { id, source, force }));
+        start(
+            app,
+            handle,
+            EstateAction::Packs(PackOp::Publish { id, source, force }),
+        );
     };
 
     let actions = match (&folders, &exists) {
@@ -95,16 +110,17 @@ pub fn PublishDialog(
         (_, Some(_)) if confirming() => {
             let (id, target) = (id.clone(), target.clone());
             rsx! {
-                Button { variant: ButtonVariant::Ghost, onclick: move |_| confirming.set(false), "Cancel" }
-                Button {
+                Button { variant: ButtonVariant::Ghost, disabled: storing, onclick: move |_| confirming.set(false), "Cancel" }
+                CommandButton {
                     variant: ButtonVariant::Destructive,
+                    running: storing,
                     disabled: busy || target.is_none(),
+                    icon: rsx! { TriangleAlert { size: 16 } },
                     onclick: move |_| {
                         if let Some(source) = target.clone() {
                             run(id.clone(), source, true);
                         }
                     },
-                    TriangleAlert { size: 16 }
                     "Overwrite"
                 }
             }
@@ -112,7 +128,7 @@ pub fn PublishDialog(
         _ => {
             let (id, target) = (id.clone(), target.clone());
             rsx! {
-                Button { variant: ButtonVariant::Ghost, onclick: move |_| close(), "Cancel" }
+                Button { variant: ButtonVariant::Ghost, disabled: storing, onclick: move |_| close(), "Cancel" }
                 if exists.is_some() {
                     Button {
                         variant: ButtonVariant::Ghost,
@@ -122,14 +138,15 @@ pub fn PublishDialog(
                         "Overwrite…"
                     }
                 }
-                Button {
+                CommandButton {
+                    running: storing,
                     disabled: busy || target.is_none(),
+                    icon: rsx! { FolderUp { size: 16 } },
                     onclick: move |_| {
                         if let Some(source) = target.clone() {
                             run(id.clone(), source, false);
                         }
                     },
-                    FolderUp { size: 16 }
                     "Store"
                 }
             }

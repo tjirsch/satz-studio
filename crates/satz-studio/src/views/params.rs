@@ -24,13 +24,13 @@ use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::{Card, CardContent};
 use crate::components::tooltip::{Tooltip, TooltipContent, TooltipTrigger};
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, View, go_to, scroll_to,
-    take_focus,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, Running, View, go_to,
+    is_running, scroll_to, start, take_focus,
 };
 use crate::views::{line_text, value_source};
 use crate::widgets::marks::OneWayBadge;
 use crate::widgets::{
-    Draft, EntryTable, Field, FieldKind, SourceLine, SourceTags, Tip, TypedField,
+    Draft, EntryTable, Field, FieldKind, SourceLine, SourceTags, Spinner, Tip, TypedField,
     source_explanation,
 };
 
@@ -251,6 +251,9 @@ fn ParamRowView(
     let mut show_raw = use_signal(|| false);
     let mut raw = use_signal(|| source.clone());
     let name = row.name.clone();
+    // this param's own write is in flight: its field waits for satz, with the spinner
+    let saving = is_running(app, &Running::Param(name.clone()));
+    let loading = loading || saving;
     let in_source = mode() == EditMode::Source || value_draft.is_none();
     let raw_empty = raw().trim().is_empty();
     let commit_raw = {
@@ -261,10 +264,14 @@ fn ParamRowView(
             if text.trim().is_empty() || text == given {
                 return;
             }
-            handle.send(EstateAction::CommitEdit(Edit::ReplaceParam {
-                name: name.clone(),
-                value: TypedValue::Raw(text),
-            }));
+            start(
+                app,
+                handle,
+                EstateAction::CommitEdit(Edit::ReplaceParam {
+                    name: name.clone(),
+                    value: TypedValue::Raw(text),
+                }),
+            );
         }
     };
     let why = row.question.as_ref().and_then(|q| q.why.clone());
@@ -292,6 +299,9 @@ fn ParamRowView(
                     code { title: "{row.name}", "{row.own_name()}" }
                 }
                 span { class: "param-row__line", "line {row.line}" }
+                if saving {
+                    Spinner {}
+                }
             }
             div { class: "param-row__field",
                 if let Some(list) = entries.clone() {
@@ -325,7 +335,7 @@ fn ParamRowView(
                         oncommit: {
                             let name = name.clone();
                             move |d: Draft| {
-                                handle.send(EstateAction::CommitEdit(Edit::ReplaceParam { name: name.clone(), value: d.to_typed(kind) }));
+                                start(app, handle, EstateAction::CommitEdit(Edit::ReplaceParam { name: name.clone(), value: d.to_typed(kind) }));
                             }
                         },
                     }

@@ -32,10 +32,10 @@ use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
     AppAction, AppStore, AppStoreStoreExt, CommandOutcome, EstateAction, ImportStoreStoreExt,
-    ToastKind, View, run_line, toast,
+    ToastKind, View, run_line, start, toast,
 };
 use crate::views::commands::{one_click, spec_of};
-use crate::widgets::{Field, SwitchRow, TagList};
+use crate::widgets::{CommandButton, Field, SwitchRow, TagList};
 
 /// The provider set `satz init --defaults` knows; it expands to `google` and
 /// `google-beta` and fetches the schema of each with the Terraform tool.
@@ -324,8 +324,10 @@ pub fn ImportEstate() -> Element {
                         }
                     }
                     div { class: "import__actions",
-                        Button {
+                        CommandButton {
+                            running,
                             disabled: !ready,
+                            icon: rsx! { Inbox { size: 16 } },
                             onclick: move |_| {
                                 handle.send(AppAction::ImportEstate {
                                     dir: PathBuf::from(&dir),
@@ -333,7 +335,6 @@ pub fn ImportEstate() -> Element {
                                     init: init(),
                                 });
                             },
-                            Inbox { size: 16 }
                             "Import"
                         }
                         Button {
@@ -589,7 +590,7 @@ fn ImportReportCard(report: ImportReport, outcome: Option<CommandOutcome>) -> El
                                     return;
                                 };
                                 match spec_of("transpile-check").ok_or_else(|| "the palette has no transpile-check".to_string()).and_then(|s| one_click(s, &open.name)) {
-                                    Ok(args) => handle.send(EstateAction::RunCommand(args)),
+                                    Ok(args) => start(app, handle, EstateAction::RunCommand(args)),
                                     Err(e) => toast(app, ToastKind::Error, e),
                                 }
                                 app.nav().set(View::Apply);

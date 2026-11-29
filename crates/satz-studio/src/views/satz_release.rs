@@ -17,6 +17,7 @@ use crate::state::{
     StudioLookStoreStoreExt, ToastKind, UpdateStoreStoreExt, install_offer, satz_release_sentence,
     studio_look_sentence, toast,
 };
+use crate::widgets::CommandButton;
 
 /// The rows under the satz binary field and its update buttons: what the satz check found
 /// (or why none ran at launch), "Look for a satz-studio update" with what it found, and
@@ -57,12 +58,12 @@ pub fn SatzReleaseActions() -> Element {
             p { class: "settings__label", "{why}" }
         }
         div { class: "settings__row",
-            Button {
+            CommandButton {
                 variant: ButtonVariant::Ghost,
-                disabled: looking,
+                running: looking,
+                icon: rsx! { Telescope { size: 16 } },
                 onclick: move |_| handle.send(AppAction::LookForStudioUpdate),
-                Telescope { size: 16 }
-                if looking { "Looking…" } else { "Look for a satz-studio update" }
+                "Look for a satz-studio update"
             }
             if let Some((version, page)) = release_page {
                 Button {
@@ -85,12 +86,12 @@ pub fn SatzReleaseActions() -> Element {
         if missing {
             if offer.offered() {
                 div { class: "settings__row",
-                    Button {
+                    CommandButton {
                         variant: ButtonVariant::Secondary,
-                        disabled: installing,
+                        running: installing,
+                        icon: rsx! { Download { size: 16 } },
                         onclick: move |_| handle.send(AppAction::InstallSatz),
-                        Download { size: 16 }
-                        if installing { "Installing satz…" } else { "Install satz" }
+                        "Install satz"
                     }
                     if installing {
                         Button { variant: ButtonVariant::Ghost, onclick: move |_| handle.send(AppAction::CancelInstall), "Cancel" }

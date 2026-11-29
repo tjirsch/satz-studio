@@ -25,7 +25,7 @@ use crate::state::{
     ahead_sentence, satz_path_refused, toast, update_refused,
 };
 use crate::views::satz_release::SatzReleaseActions;
-use crate::widgets::Field;
+use crate::widgets::{CommandButton, Field};
 use satz_studio_core::satz::CliLine;
 
 /// The capability ceilings, in the order their buttons stand.
@@ -77,6 +77,8 @@ pub fn SettingsView() -> Element {
     // which is the case that matters most.
     let satz_updatable = app.satz().read().updatable().is_some();
     let satz_updating = app.update().running().cloned();
+    // which of the two buttons started the run that is going on
+    let satz_installs = app.update().installs().cloned();
     // an update replaces the binary the open estate's session runs on, so it waits for
     // the estate to be closed; "Check only" installs nothing and stays
     let open_name = app.open().read().as_ref().map(|o| o.name.clone());
@@ -129,14 +131,16 @@ pub fn SettingsView() -> Element {
                         // it would otherwise open turned off.
                         if satz_updatable {
                             div { class: "settings__row",
-                                Button {
+                                CommandButton {
                                     variant: ButtonVariant::Secondary,
+                                    running: satz_updating && satz_installs,
                                     disabled: satz_updating || update_waits.is_some(),
                                     onclick: move |_| handle.send(AppAction::UpdateSatz { check_only: false }),
-                                    if satz_updating { "Updating satz…" } else { "Update satz" }
+                                    "Update satz"
                                 }
-                                Button {
+                                CommandButton {
                                     variant: ButtonVariant::Ghost,
+                                    running: satz_updating && !satz_installs,
                                     disabled: satz_updating,
                                     onclick: move |_| handle.send(AppAction::UpdateSatz { check_only: true }),
                                     "Check only"

@@ -175,7 +175,13 @@ file that does not parse is the `Fatal` page), provides the `AppStore` and start
 app coroutine. State is one `#[derive(Store)]` root in `src/state/mod.rs`, `AppStore`,
 with six stores nested in it — `EstateStore`, reset when an estate opens or closes,
 `CreateStore`, `ImportStore`, `UpdateStore`, `StudioLookStore` and `InstallStore`; the
-fields are listed in `docs/ui.md`. Every side effect that touches an estate or the satz
+fields are listed in `docs/ui.md`. `EstateStore::started` holds the `Running` keys of the
+actions a control started and satz has not answered: the click marks the key
+(`src/state/running.rs`, `start`) before it sends, so a second click sends nothing; the
+estate coroutine clears it when the action ends — inline at the end of the loop's turn,
+or, for a command that streams in a task of its own, when that task ends — whatever the
+outcome ([ADR 0042](adr/0042-a-control-that-starts-a-satz-command-shows-it-runs.md)).
+Every side effect that touches an estate or the satz
 the app runs goes through one of two coroutines, and the stores are written from there.
 The exceptions write no estate file: the Agent view runs `satz mcp-config` itself
 (section 4c), and the Start screen, the review card and Settings open the OS's file

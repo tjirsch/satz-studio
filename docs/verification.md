@@ -271,7 +271,11 @@ the check of the window over what the harness proves of the core.
   with the smoke estate open, in the light and the dark theme (Settings → Appearance) —
   the sidebar folds to its icons from the top bar's first button and each folded entry
   names itself on hover; cards, badges, buttons and toggle groups are the library's; the
-  path bar's tooltips open upward; a pack's "Interfaces (2 ↓ / 8 ↑)" and "Params (n)"
+  path bar's tooltips open upward; a control that starts a satz command — Run, a
+  one-click command, Accept, a Presets switch, Fetch, an entry's Save, Store, Create —
+  shows the spinner in place of its icon, keeps its label and is disabled until satz has
+  answered, a second click starts nothing, and a dialog that started one stays open
+  until then (ADR 0042); a pack's "Interfaces (2 ↓ / 8 ↑)" and "Params (n)"
   toggles open, one at a time and across the row's width, the tables of what flows through it and of its params; every mark is a badge with an icon and a word, but for the red dot beside the name of a pack that changed, which names the change in its tooltip, and a pack that did not change carries no state mark; pack names start at one left edge in Packs, with a chevron or without, and the opened description under the same edge; in each list of Packs the versions, the "Interfaces (…)" toggles, the "Params (n)" toggles and the origins each start at one vertical line in every row, a row without one of them leaving the place empty, and the actions end at the right edge; an opened description, panel and "Write this line…" hint run across the whole row; narrowing the window first puts the origin on a line of its own under the version, then turns each row into a wrapping line, and nothing overlaps at any width, and a Decisions card's pack name stands over the edge of the card's text; an
   Estate → Params heading, "Asked in Decisions", "Edit in Params" and a param's name in a
   pack's params open the other view scrolled to the place they name, and Tab reaches

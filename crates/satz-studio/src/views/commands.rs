@@ -40,11 +40,11 @@ use crate::components::item::{
 use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, ToastKind, command_line,
-    estate_mode, estate_presets, reports_dir, toast,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Running, ToastKind,
+    command_line, estate_mode, estate_presets, is_running, reports_dir, start, toast,
 };
 use crate::views::review::PackReviewCard;
-use crate::widgets::{ActionRow, Field as TextInput, RowRole, SwitchRow, Tip};
+use crate::widgets::{ActionRow, CommandButton, Field as TextInput, RowRole, SwitchRow, Tip};
 
 /// Where the open estate's file goes on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -907,17 +907,18 @@ pub fn CommandDeck(
                                     "Open in terminal"
                                 }
                             } else {
-                                Button {
+                                CommandButton {
+                                    running: built.as_ref().is_ok_and(|args| is_running(app, &Running::Command(args.clone()))),
                                     disabled: running || built.is_err(),
+                                    icon: rsx! { Play { size: 16 } },
                                     onclick: {
                                         let built = built.clone();
                                         move |_| {
                                             if let Ok(args) = &built {
-                                                handle.send(EstateAction::RunCommand(args.clone()));
+                                                start(app, handle, EstateAction::RunCommand(args.clone()));
                                             }
                                         }
                                     },
-                                    Play { size: 16 }
                                     "Run"
                                 }
                                 Button { variant: ButtonVariant::Outline, disabled: !running, onclick: move |_| handle.send(EstateAction::CancelCommand), Square { size: 16 } "Cancel" }
@@ -938,15 +939,16 @@ pub fn CommandDeck(
                                         let args = one_click(s, &open.name);
                                         rsx! {
                                             Tip { key: "{s.id}", text: s.description,
-                                                Button {
+                                                CommandButton {
                                                     variant: ButtonVariant::Secondary,
+                                                    running: args.as_ref().is_ok_and(|args| is_running(app, &Running::Command(args.clone()))),
                                                     disabled: running || args.is_err(),
+                                                    icon: s.icon(16),
                                                     onclick: move |_| {
                                                         if let Ok(args) = &args {
-                                                            handle.send(EstateAction::RunCommand(args.clone()));
+                                                            start(app, handle, EstateAction::RunCommand(args.clone()));
                                                         }
                                                     },
-                                                    {s.icon(16)}
                                                     "{s.label}"
                                                 }
                                             }

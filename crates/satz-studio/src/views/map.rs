@@ -24,12 +24,15 @@ use dioxus_icons::lucide::{
 };
 
 use crate::components::badge::{Badge, BadgeVariant};
-use crate::components::button::{Button, ButtonVariant};
+use crate::components::button::ButtonVariant;
 use crate::components::card::{Card, CardContent, CardHeader};
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, scroll_to, take_focus,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Focus, Running, estate_writes,
+    is_running, scroll_to, start, take_focus,
 };
-use crate::widgets::{ConnectorBranch, ConnectorLine, ConnectorTree, HelpButton, SwitchRow};
+use crate::widgets::{
+    CommandButton, ConnectorBranch, ConnectorLine, ConnectorTree, HelpButton, SwitchRow,
+};
 
 /// The header of the section for packs the file has no line for.
 pub const ABSENT_HEADER: &str = "Not in this file";
@@ -293,7 +296,9 @@ pub fn PresetsView() -> Element {
     let app = use_context::<Store<AppStore>>();
     let handle = use_coroutine_handle::<EstateAction>();
     let model = app.estate().model().cloned();
-    let loading = app.estate().loading().cloned();
+    // a reload, or a write of the estate file in flight or waiting: no switch writes a
+    // second one beside it
+    let loading = app.estate().loading().cloned() || estate_writes(app);
     let questions = app.estate().questions().cloned();
     let Some(model) = model else {
         return rsx! {
@@ -338,11 +343,12 @@ pub fn PresetsView() -> Element {
                         Badge { variant: BadgeVariant::Outline, CircleCheck { size: 12 } "map on" }
                         span { "{map.path}" if let Some(l) = map.at_line { ", line {l}" } }
                         span { class: "grow" }
-                        Button {
+                        CommandButton {
                             variant: ButtonVariant::Secondary,
+                            running: is_running(app, &Running::MergePresets),
                             disabled: loading,
-                            onclick: move |_| handle.send(EstateAction::MergePresets),
-                            Merge { size: 16 }
+                            icon: rsx! { Merge { size: 16 } },
+                            onclick: move |_| start(app, handle, EstateAction::MergePresets),
                             "Run merge-presets"
                         }
                     }
@@ -359,13 +365,14 @@ pub fn PresetsView() -> Element {
                                     p { code { "use \"{map.path}\"" } " is {map.line.word()}" if let Some(l) = map.at_line { " on line {l}" } ". While it is, no pack question is asked and no pack the map gates is switched on." }
                                 }
                             }
-                            Button {
+                            CommandButton {
+                                running: is_running(app, &Running::Pack(map.path.clone())),
                                 disabled: loading,
+                                icon: rsx! { ToggleRight { size: 16 } },
                                 onclick: {
                                     let path = map.path.clone();
-                                    move |_| handle.send(EstateAction::AddPack(AddPackArgs { pack: path.clone(), with_requirements: false }))
+                                    move |_| start(app, handle, EstateAction::AddPack(AddPackArgs { pack: path.clone(), with_requirements: false }))
                                 },
-                                ToggleRight { size: 16 }
                                 "Switch the map on"
                             }
                         }
@@ -679,9 +686,10 @@ fn PackCard(
                             label,
                             checked: row.deploys,
                             disabled: loading,
+                            running: is_running(app, &Running::Pack(path.clone())),
                             onchange: move |on: bool| {
                                 let pack = path.clone();
-                                handle.send(if on {
+                                start(app, handle, if on {
                                     EstateAction::AddPack(AddPackArgs { pack, with_requirements: false })
                                 } else {
                                     EstateAction::RemovePack(RemovePackArgs { pack, cascade: false })
@@ -709,11 +717,12 @@ fn PackCard(
                                     }
                                 }
                                 if let Some(one) = one {
-                                    Button {
+                                    CommandButton {
                                         variant: ButtonVariant::Ghost,
+                                        running: is_running(app, &Running::Pack(one.clone())),
                                         disabled: loading,
-                                        onclick: move |_| handle.send(EstateAction::AddPack(AddPackArgs { pack: one.clone(), with_requirements: false })),
-                                        ToggleRight { size: 16 }
+                                        icon: rsx! { ToggleRight { size: 16 } },
+                                        onclick: move |_| start(app, handle, EstateAction::AddPack(AddPackArgs { pack: one.clone(), with_requirements: false })),
                                         "Switch on"
                                     }
                                 }

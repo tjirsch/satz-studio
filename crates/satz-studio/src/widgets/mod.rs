@@ -3,6 +3,7 @@
 
 mod action_row;
 mod change_dot;
+mod command_button;
 mod connector_tree;
 mod entry_table;
 mod field;
@@ -19,6 +20,7 @@ pub(crate) mod typed_field;
 
 pub use action_row::{ActionRow, RowRole, activates};
 pub use change_dot::ChangeDot;
+pub use command_button::{CommandButton, Spinner};
 pub use connector_tree::{ConnectorBranch, ConnectorLine, ConnectorTree};
 pub use entry_table::EntryTable;
 pub use field::Field;

@@ -31,10 +31,11 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::progress::Progress;
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, SignIn, ToastKind, estate_mode,
-    toast,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Running, SignIn, ToastKind,
+    estate_mode, estate_writes, is_running, start, toast,
 };
 use crate::views::commands::{CommandDeck, apply_steps};
+use crate::widgets::CommandButton;
 use satz_studio_core::satz::reports::EstateMode;
 
 /// The command that signs in, as satz's own refusal names it.
@@ -179,11 +180,11 @@ pub fn ApplyView() -> Element {
                         if failed { UserX { size: 22 } } else { CircleUser { size: 22 } }
                         h2 { class: "apply__title", class: if failed { "apply__title--error" }, "{headline}" }
                         span { class: "grow" }
-                        Button {
+                        CommandButton {
                             variant: ButtonVariant::Ghost,
-                            disabled: sign_in == Some(SignIn::Checking),
+                            running: sign_in == Some(SignIn::Checking),
+                            icon: rsx! { RefreshCw { size: 16 } },
                             onclick: move |_| handle.send(EstateAction::CheckSignIn),
-                            RefreshCw { size: 16 }
                             "Check again"
                         }
                     }
@@ -273,10 +274,11 @@ pub fn ApplyView() -> Element {
                             p { class: "apply__note", "Writing them binds the roles on the estate account and each API on the project its calls are billed to — the infrastructure project, or the project a resource sits inside — in the estate file; an API for a project a pack declares is named, not written. satz works both out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
                         }
                         div { class: "apply__actions",
-                            Button {
-                                disabled: loading,
-                                onclick: move |_| handle.send(EstateAction::WritePrerequisites),
-                                NotebookPen { size: 16 }
+                            CommandButton {
+                                running: is_running(app, &Running::Prerequisites),
+                                disabled: loading || estate_writes(app),
+                                icon: rsx! { NotebookPen { size: 16 } },
+                                onclick: move |_| start(app, handle, EstateAction::WritePrerequisites),
                                 "Write them into the estate"
                             }
                         }
