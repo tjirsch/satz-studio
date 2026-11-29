@@ -110,28 +110,13 @@ pub fn program(command: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// A new script of the run directory, named for this launch alone; the scripts older
+/// than a day are deleted on the way ([`crate::scripts`]).
 fn script_path() -> Result<PathBuf, AgentError> {
-    let run_dir = crate::settings::data_dir()
-        .map_err(|e| AgentError::Io {
-            path: PathBuf::from("the app's data directory"),
-            source: io::Error::other(e),
-        })?
-        .join("run");
-    std::fs::create_dir_all(&run_dir).map_err(|source| AgentError::Io {
-        path: run_dir.clone(),
+    crate::scripts::fresh("agent-").map_err(|source| AgentError::Io {
+        path: PathBuf::from("the app's run directory"),
         source,
-    })?;
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| AgentError::Io {
-            path: run_dir.clone(),
-            source: io::Error::other(e),
-        })?
-        .as_millis();
-    Ok(run_dir.join(format!(
-        "agent-{millis}.{}",
-        if cfg!(windows) { "cmd" } else { "sh" }
-    )))
+    })
 }
 
 fn write(path: &Path, text: &str) -> Result<(), AgentError> {

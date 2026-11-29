@@ -17,7 +17,7 @@ use crate::components::card::{Card, CardContent, CardDescription, CardHeader, Ca
 use crate::components::item::{
     Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle, ItemVariant,
 };
-use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, ToastKind, toast};
+use crate::state::{AppStore, AppStoreStoreExt, ToastKind, estate_presets, toast};
 use crate::views::commands::{COMPLIANCE, CommandDeck};
 use crate::views::export::ExportCard;
 
@@ -68,13 +68,9 @@ pub fn DocumentsView() -> Element {
     let Some(open) = app.open().cloned() else {
         return rsx! {};
     };
-    // the catalogs are part of the preset library, `<presets_dir>/catalogs/`
-    let catalogs = app
-        .estate()
-        .model()
-        .read()
-        .as_deref()
-        .is_none_or(|m| m.packs.has_presets());
+    // the catalogs are part of the preset library, `<presets_dir>/catalogs/`; `None`
+    // while the estate's kind is not known, and then the card is not shown
+    let catalogs = estate_presets(app);
     let agent_command = app.settings().read().agent_command.clone();
     let program = agent::program(&agent_command);
 
@@ -86,6 +82,7 @@ pub fn DocumentsView() -> Element {
             }
             ExportCard {}
 
+            if let Some(catalogs) = catalogs {
             Card {
                 CardHeader {
                     CardTitle { "Compliance" }
@@ -102,6 +99,7 @@ pub fn DocumentsView() -> Element {
                         CommandDeck { ids: COMPLIANCE.to_vec() }
                     }
                 }
+            }
             }
 
             Card {

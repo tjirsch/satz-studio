@@ -8,6 +8,7 @@ use crate::state::{
     AppAction, AppStore, AppStoreStoreExt, InstallStoreStoreExt, SatzStatus,
     StudioLookStoreStoreExt, ToastKind, UpdateStoreStoreExt, View, install_offer,
     newer_satz_sentence, satz_notice, studio_available, studio_look_sentence, toast,
+    update_refused,
 };
 
 /// A full-width banner while satz cannot be used as it stands, naming what can be done; a
@@ -65,6 +66,9 @@ fn ErrorBanner(text: String, update: bool, install: bool) -> Element {
     let handle = use_coroutine_handle::<AppAction>();
     let updating = app.update().running().cloned();
     let installing = app.install().running().cloned();
+    // an update waits for the open estate to be closed: its session runs on this satz
+    let open_name = app.open().read().as_ref().map(|o| o.name.clone());
+    let waits = update_refused(open_name.as_deref(), false);
     rsx! {
         div { class: "banner banner--error", role: "alert",
             CircleAlert { size: 16 }
@@ -72,7 +76,8 @@ fn ErrorBanner(text: String, update: bool, install: bool) -> Element {
             if update {
                 Button {
                     class: "banner__action",
-                    disabled: updating,
+                    disabled: updating || waits.is_some(),
+                    title: waits.clone().unwrap_or_default(),
                     onclick: move |_| handle.send(AppAction::UpdateSatz { check_only: false }),
                     if updating { "Updating satz…" } else { "Update satz" }
                 }

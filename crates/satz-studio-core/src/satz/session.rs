@@ -105,31 +105,17 @@ impl EstateSession {
     }
 
     /// `apply` and `bootstrap` run in the user's own terminal: a one-shot script under
-    /// the app's data directory (`<data dir>/run/<unix millis>.sh`, `.cmd` on Windows)
-    /// holding `cd '<estate>' && '<satz>' --config . <args…>`, opened with the OS
-    /// terminal. Returns the script's path.
+    /// the app's data directory (`<data dir>/run/<unix millis>-<process id>-<count>.sh`,
+    /// `.cmd` on Windows; [`crate::scripts`], which deletes the ones older than a day)
+    /// holding `cd '<estate>'` and `'<satz>' --config . <args…>`, opened with the OS
+    /// terminal. On Unix the script then prints satz's exit status and waits for Enter,
+    /// so a terminal that closes when its command ends keeps a failed run's error on
+    /// the screen. Returns the script's path.
     pub fn external_command(&self, args: &[String]) -> Result<PathBuf, SatzError> {
-        let run_dir = crate::settings::data_dir()
-            .map_err(|e| SatzError::Io {
-                context: "the app's data directory".to_string(),
-                source: std::io::Error::other(e),
-            })?
-            .join("run");
-        std::fs::create_dir_all(&run_dir).map_err(|e| SatzError::Io {
-            context: format!("creating {}", run_dir.display()),
+        let script = crate::scripts::fresh("").map_err(|e| SatzError::Io {
+            context: "a script in the app's run directory".to_string(),
             source: e,
         })?;
-        let millis = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| SatzError::Io {
-                context: "the system clock".to_string(),
-                source: std::io::Error::other(e),
-            })?
-            .as_millis();
-        let script = run_dir.join(format!(
-            "{millis}.{}",
-            if cfg!(windows) { "cmd" } else { "sh" }
-        ));
         let text = script_text(&self.dir.dir, &self.cli.bin.path, args);
         std::fs::write(&script, text).map_err(|e| SatzError::Io {
             context: format!("writing {}", script.display()),
@@ -172,8 +158,14 @@ fn utf8(p: &Path) -> Result<&str, SatzError> {
     })
 }
 
-/// `cd <dir> && <satz> --config . <args…>` as a script for the platform's shell, the two
-/// paths quoted so the shell reads them as written.
+/// `cd <dir>` and `<satz> --config . <args…>` as a script for the platform's shell, the
+/// two paths quoted so the shell reads them as written.
+///
+/// The Unix script ends by printing how satz exited and waiting for Enter, then exits
+/// with satz's status. A Linux terminal started with `-e` closes its window when the
+/// command ends, and Terminal.app does when it is set to: without the wait a failed
+/// `apply` would take its error with it. One form serves both. On Windows the script is
+/// run by `cmd /k`, which keeps the window.
 fn script_text(dir: &Path, satz: &Path, args: &[String]) -> String {
     if cfg!(windows) {
         let args = args
@@ -193,7 +185,17 @@ fn script_text(dir: &Path, satz: &Path, args: &[String]) -> String {
             .collect::<Vec<_>>()
             .join(" ");
         format!(
-            "#!/bin/sh\nset -e\ncd {} && {} --config . {args}\n",
+            "#!/bin/sh\n\
+             if cd {}; then\n\
+             \x20 {} --config . {args}\n\
+             \x20 status=$?\n\
+             \x20 printf '\\nsatz exited with %s — press Enter to close' \"$status\"\n\
+             else\n\
+             \x20 status=$?\n\
+             \x20 printf '\\nthe estate directory could not be entered — press Enter to close'\n\
+             fi\n\
+             read -r _\n\
+             exit \"$status\"\n",
             sh_path(dir),
             sh_path(satz)
         )
@@ -231,12 +233,15 @@ fn sh_quote(arg: &str) -> String {
     out
 }
 
-/// `cmd.exe` quoting: double quotes around the word, an inner quote doubled.
+/// `cmd.exe` quoting in a script: double quotes around the word, an inner quote doubled,
+/// and `%` doubled whether the word is quoted or bare — a batch file reads `%NAME%` as a
+/// variable inside double quotes too, and `%%` as a literal percent sign.
 fn cmd_quote(arg: &str) -> String {
+    let arg_percent = arg.replace('%', "%%");
     if is_bare(arg) {
-        arg.to_string()
+        arg_percent
     } else {
-        format!("\"{}\"", arg.replace('"', "\"\""))
+        format!("\"{}\"", arg_percent.replace('"', "\"\""))
     }
 }
 
@@ -357,9 +362,92 @@ mod tests {
         if cfg!(windows) {
             assert!(text.contains("cd /d \"/estates/acme\" && \"/usr/local/bin/satz\" --config . apply \"a b\" \"x\"\"y\""), "{text}");
         } else {
-            assert!(text.starts_with("#!/bin/sh\nset -e\n"), "{text}");
-            assert!(text.contains("cd '/estates/acme' && '/usr/local/bin/satz' --config . apply \"a b\" \"x\\\"y\"\n"), "{text}");
+            assert!(
+                text.starts_with("#!/bin/sh\nif cd '/estates/acme'; then\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains("  '/usr/local/bin/satz' --config . apply \"a b\" \"x\\\"y\"\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains("satz exited with %s — press Enter to close"),
+                "{text}"
+            );
+            assert!(text.ends_with("read -r _\nexit \"$status\"\n"), "{text}");
         }
+    }
+
+    /// The script prints how satz exited and waits for Enter before it ends with satz's
+    /// status, so a terminal that closes with its command keeps a failed run readable.
+    #[cfg(unix)]
+    #[test]
+    fn the_script_says_how_satz_exited_and_waits_for_enter() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let satz = root.path().join("satz");
+        std::fs::write(&satz, "#!/bin/sh\necho \"error: refused $3\" >&2\nexit 3\n").unwrap();
+        std::fs::set_permissions(&satz, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = root.path().join("run.sh");
+        std::fs::write(
+            &script,
+            script_text(root.path(), &satz, &["apply".to_string()]),
+        )
+        .unwrap();
+        // Enter is the one line on stdin
+        let mut child = std::process::Command::new("sh")
+            .arg(&script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(b"\n").unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("error: refused apply"),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout)
+                .ends_with("satz exited with 3 — press Enter to close"),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+
+        // a directory that cannot be entered runs no satz and says so
+        std::fs::write(
+            &script,
+            script_text(&root.path().join("none"), &satz, &["apply".to_string()]),
+        )
+        .unwrap();
+        let out = std::process::Command::new("sh")
+            .arg(&script)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_ne!(out.status.code(), Some(0));
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("could not be entered"),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("refused"));
+    }
+
+    /// `%` is doubled in an argument of a batch file, bare or quoted: `%PATH%` reaches
+    /// satz as written, not as the variable's value.
+    #[test]
+    fn a_percent_sign_in_an_argument_is_doubled_for_cmd() {
+        assert_eq!(cmd_quote("50%"), "50%%");
+        assert_eq!(cmd_quote("a %PATH% b"), "\"a %%PATH%% b\"");
+        assert_eq!(cmd_quote("x\"y"), "\"x\"\"y\"");
+        assert_eq!(cmd_quote("plain"), "plain");
     }
 
     /// A directory the shell would otherwise read — a `$`, a backtick, a backslash, a

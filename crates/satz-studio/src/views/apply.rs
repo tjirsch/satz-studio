@@ -31,7 +31,8 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::progress::Progress;
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, SignIn, ToastKind, toast,
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, SignIn, ToastKind, estate_mode,
+    toast,
 };
 use crate::views::commands::{APPLY, APPLY_WORKLOAD, CommandDeck};
 use satz_studio_core::satz::reports::EstateMode;
@@ -39,19 +40,41 @@ use satz_studio_core::satz::reports::EstateMode;
 /// The command that signs in, as satz's own refusal names it.
 const SIGN_IN: &str = "gcloud auth application-default login";
 
-/// The steps of the walk: an organization's estate's, or those of a workload estate.
-pub fn steps(workload: bool) -> &'static [&'static str] {
-    if workload { APPLY_WORKLOAD } else { APPLY }
+/// The steps of the walk: an organization's estate's, or those of a workload estate. An
+/// estate whose kind is not known walks the steps every estate has: the bootstrap and the
+/// state's move are an organization's, and are offered once it is known to be one.
+pub fn steps(mode: Option<EstateMode>) -> &'static [&'static str] {
+    match mode {
+        Some(EstateMode::Organization) => APPLY,
+        Some(EstateMode::Workload) | None => APPLY_WORKLOAD,
+    }
 }
 
 /// The state badge of the prerequisites. A workload estate's roles are the organization's
-/// to grant and are not checked (satz's ADR 0101), so what it can lack is an API.
-pub fn prerequisites_badge(workload: bool, declared: bool) -> &'static str {
-    match (workload, declared) {
-        (true, true) => "APIs declared",
-        (true, false) => "APIs not declared",
-        (false, true) => "rights declared",
-        (false, false) => "rights not declared",
+/// to grant and are not checked (satz's ADR 0101), so what it can lack is an API; an
+/// estate whose kind is not known is said to lack neither in particular.
+pub fn prerequisites_badge(mode: Option<EstateMode>, declared: bool) -> &'static str {
+    match (mode, declared) {
+        (Some(EstateMode::Workload), true) => "APIs declared",
+        (Some(EstateMode::Workload), false) => "APIs not declared",
+        (Some(EstateMode::Organization), true) => "rights declared",
+        (Some(EstateMode::Organization), false) => "rights not declared",
+        (None, true) => "prerequisites declared",
+        (None, false) => "prerequisites not declared",
+    }
+}
+
+/// What Apply says above its steps about the ones it does not offer; nothing for an
+/// organization's estate, which is offered every step.
+pub fn steps_note(mode: Option<EstateMode>) -> Option<&'static str> {
+    match mode {
+        Some(EstateMode::Organization) => None,
+        Some(EstateMode::Workload) => Some(
+            "This is a workload estate: the bootstrap and the state's move to another backend are the organization's, and are not offered here.",
+        ),
+        None => Some(
+            "The kind of this estate is not known until the estate file is read: the bootstrap and the state's move to another backend are an organization's estate's, and are not offered until then.",
+        ),
     }
 }
 
@@ -152,12 +175,8 @@ pub fn ApplyView() -> Element {
         .map(|d| d.message.clone())
         .collect();
     let (headline, failed) = sign_in_headline(sign_in.as_ref());
-    let workload = app
-        .estate()
-        .model()
-        .read()
-        .as_deref()
-        .is_some_and(|m| m.packs.works_in == EstateMode::Workload);
+    let mode = estate_mode(app);
+    let workload = mode == Some(EstateMode::Workload);
 
     rsx! {
         div { class: "view apply",
@@ -229,7 +248,7 @@ pub fn ApplyView() -> Element {
                     }
                     Badge { variant: BadgeVariant::Outline,
                         if prerequisites.is_empty() { CircleCheck { size: 12 } } else { CircleDashed { size: 12 } }
-                        "{prerequisites_badge(workload, prerequisites.is_empty())}"
+                        "{prerequisites_badge(mode, prerequisites.is_empty())}"
                     }
                     Badge { variant: BadgeVariant::Outline,
                         if hcl.transpiled { CircleCheck { size: 12 } } else { CircleDashed { size: 12 } }
@@ -256,7 +275,9 @@ pub fn ApplyView() -> Element {
                         for (i, message) in prerequisites.iter().enumerate() {
                             p { key: "{i}", class: "apply__finding", "{message}" }
                         }
-                        if workload {
+                        if mode.is_none() {
+                            p { class: "apply__note", "Writing them puts what satz works out offline, from the resource types this estate transpiles to, into the estate file; the write goes through the same check and rollback as an answer." }
+                        } else if workload {
                             p { class: "apply__note", "Writing them declares each API on the project of this estate's own that its calls are billed to, in the estate file. The roles are the organization's to grant and are not written here: the Overview's \"Needed roles\" lists them. satz works the APIs out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
                         } else {
                             p { class: "apply__note", "Writing them binds the roles on the estate account and each API on the project its calls are billed to — the infrastructure project, or the project a resource sits inside — in the estate file; an API for a project a pack declares is named, not written. satz works both out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
@@ -273,12 +294,10 @@ pub fn ApplyView() -> Element {
                 }
             }
 
-            if workload {
-                p { class: "view__lead",
-                    "This is a workload estate: the bootstrap and the state's move to another backend are the organization's, and are not offered here."
-                }
+            if let Some(note) = steps_note(mode) {
+                p { class: "view__lead", "{note}" }
             }
-            CommandDeck { key: "{workload}", ids: steps(workload).to_vec() }
+            CommandDeck { key: "{mode:?}", ids: steps(mode).to_vec() }
         }
     }
 }
@@ -350,23 +369,43 @@ mod tests {
     #[test]
     fn a_workload_estates_badge_names_no_rights() {
         for declared in [true, false] {
-            assert!(prerequisites_badge(true, declared).starts_with("APIs"));
-            assert!(prerequisites_badge(false, declared).starts_with("rights"));
+            assert!(prerequisites_badge(Some(EstateMode::Workload), declared).starts_with("APIs"));
+            assert!(
+                prerequisites_badge(Some(EstateMode::Organization), declared).starts_with("rights")
+            );
         }
+    }
+
+    /// An estate whose kind is not known is taken for neither kind: it walks the steps
+    /// every estate has, without the bootstrap and the state's move, its badge names
+    /// neither rights nor APIs, and the view says why.
+    #[test]
+    fn an_estate_of_unknown_kind_is_offered_no_bootstrap_and_no_migration() {
+        assert_eq!(steps(None), steps(Some(EstateMode::Workload)));
+        for id in ["bootstrap", "bootstrap-check", "migrate"] {
+            assert!(!steps(None).contains(&id), "{id}");
+        }
+        for declared in [true, false] {
+            assert!(prerequisites_badge(None, declared).starts_with("prerequisites"));
+        }
+        assert!(steps_note(None).unwrap().contains("not known"));
+        assert!(steps_note(Some(EstateMode::Workload)).is_some());
+        assert_eq!(steps_note(Some(EstateMode::Organization)), None);
     }
 
     /// A workload estate walks the organization's steps without the bootstrap and without
     /// the state's move, in the same order.
     #[test]
     fn a_workload_estate_has_no_bootstrap_and_no_migration() {
-        let workload = steps(true);
+        let workload = steps(Some(EstateMode::Workload));
+        let organization = steps(Some(EstateMode::Organization));
         for id in ["bootstrap", "bootstrap-check", "migrate"] {
             assert!(
-                steps(false).contains(&id) && !workload.contains(&id),
+                organization.contains(&id) && !workload.contains(&id),
                 "{id}"
             );
         }
-        let rest: Vec<&str> = steps(false)
+        let rest: Vec<&str> = organization
             .iter()
             .copied()
             .filter(|id| workload.contains(id))

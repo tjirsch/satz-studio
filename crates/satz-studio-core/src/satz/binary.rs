@@ -117,7 +117,7 @@ impl SatzBinary {
     /// `~/.local/bin`, where satz's installer puts satz and where the search looks after
     /// `PATH`; `None` without a home directory.
     pub fn home_bin_dir() -> Option<PathBuf> {
-        dirs::home_dir().map(|home| home.join(".local").join("bin"))
+        super::self_update::home_dir().map(|home| home.join(".local").join("bin"))
     }
 
     /// The satz binary in `dir`, with the platform's executable suffix: `""`, or `".exe"`

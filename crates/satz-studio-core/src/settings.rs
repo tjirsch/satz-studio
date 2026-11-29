@@ -1,6 +1,9 @@
 //! The settings file: `<config dir>/satz-studio/settings.toml`. A missing file means
 //! first run and yields the defaults; a file that does not parse is an error, never
-//! silently replaced. Nothing here is a sign-in: the app holds none (ADR 0020).
+//! silently replaced — and so is a file with a key the app does not read: a misspelled
+//! `mcp_alow` would otherwise leave the ceiling at its default without a word. A key the
+//! file leaves out takes its default. Nothing here is a sign-in: the app holds none
+//! (ADR 0020).
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +11,7 @@ use crate::agent::DEFAULT_AGENT_COMMAND;
 use crate::satz::Allow;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// an explicit path to the satz binary; otherwise `PATH`, then `~/.local/bin/satz`
     pub satz_binary: Option<PathBuf>,
@@ -162,6 +165,55 @@ mod tests {
         let path = dir.path().join("settings.toml");
         std::fs::write(&path, "editor = \"subl -n\"\n").unwrap();
         assert_eq!(Settings::load_from(&path).unwrap().editor, "subl -n");
+    }
+
+    /// A key the app does not read is refused, and the refusal names the key: a
+    /// misspelled setting is never a setting left at its default.
+    #[test]
+    fn a_key_the_app_does_not_read_is_refused_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "mcp_alow = \"read\"\n").unwrap();
+        let e = Settings::load_from(&path).unwrap_err();
+        assert!(matches!(e, SettingsError::Parse { .. }), "{e}");
+        let said = e.to_string();
+        assert!(said.contains("unknown field `mcp_alow`"), "{said}");
+        assert!(
+            said.contains("mcp_allow"),
+            "it lists the keys it reads: {said}"
+        );
+        assert!(said.contains("settings.toml"), "{said}");
+    }
+
+    /// Every key the app writes is one it reads: a file saved with every setting set
+    /// loads again, with the unknown-key refusal in force.
+    #[test]
+    fn every_key_the_app_writes_is_one_it_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let all = Settings {
+            satz_binary: Some(PathBuf::from("/usr/local/bin/satz")),
+            dismissed_satz: Some("0.124.0".to_string()),
+            mcp_allow: Allow::Read,
+            agent_command: "claude".to_string(),
+            editor: "subl -n".to_string(),
+            theme: Theme::Dark,
+            last_root: Some(PathBuf::from("/estates")),
+        };
+        all.save_to(&path).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        for key in [
+            "satz_binary",
+            "dismissed_satz",
+            "mcp_allow",
+            "agent_command",
+            "editor",
+            "theme",
+            "last_root",
+        ] {
+            assert!(written.contains(&format!("{key} = ")), "{key}: {written}");
+        }
+        assert_eq!(Settings::load_from(&path).unwrap(), all);
     }
 
     #[test]

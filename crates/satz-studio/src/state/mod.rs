@@ -22,14 +22,14 @@ use dioxus_icons::lucide::{
     MessageCircleQuestionMark, Package, Rocket, ScrollText, Shield,
 };
 use satz_studio_core::cst::Cst;
-use satz_studio_core::diag::{DiagSource, Diagnostic};
+use satz_studio_core::diag::{DiagSource, Diagnostic, Severity};
 use satz_studio_core::estate::HclState;
 use satz_studio_core::git::WorkTree;
 use satz_studio_core::github::StudioUpdate;
 use satz_studio_core::model::EstateModel;
 use satz_studio_core::satz::reports::{
-    InterfacesReport, InterviewReport, NoticeRow, PackSourcesReport, PrerequisitesReport,
-    QuestionsReport, UpdatePackReport, WorkloadPacksReport,
+    EstateMode, InterfacesReport, InterviewReport, NoticeRow, PackSourcesReport, PacksReport,
+    PrerequisitesReport, QuestionsReport, UpdatePackReport, WorkloadPacksReport,
 };
 use satz_studio_core::satz::review::ReviewedPack;
 use satz_studio_core::satz::self_update::SatzRelease;
@@ -37,7 +37,7 @@ use satz_studio_core::satz::{CliLine, EstateSession, ImportReport, QuestionsForm
 use satz_studio_core::settings::Settings;
 
 pub use ansi::strip_ansi;
-pub use app_actions::{AppAction, app_coroutine, run_line};
+pub use app_actions::{AppAction, app_coroutine, run_line, update_refused};
 pub use estate_actions::{
     EntryOp, EstateAction, PackOp, SourceOp, command_line, edit_file, estate_coroutine, quote,
     reports_dir,
@@ -155,7 +155,8 @@ impl View {
     /// The primary destinations of the open estate. An estate that holds no preset
     /// library, as satz's presets report says ([`PacksReport::has_presets`]) — a workload
     /// estate without one of its own — has no Presets destination: the library is the
-    /// organization's estate's.
+    /// organization's estate's. Neither has an estate whose kind is not known yet
+    /// ([`presets_of`]).
     pub fn primary(presets: bool) -> Vec<View> {
         View::PRIMARY
             .into_iter()
@@ -339,6 +340,10 @@ pub struct EstateStore {
     pub command_log: Vec<CliLine>,
     /// a command is running: Run is disabled, Cancel is enabled
     pub running: bool,
+    /// the write that is in flight on the estate file, by the name of the call that makes
+    /// it — one of satz's writers, or the app's own edit; `None` when none is. With
+    /// `running` it is what keeps the estate from being closed ([`close_refusal`])
+    pub writing: Option<String>,
     /// the command line of the running or last command, for the log header
     pub last_command: Option<String>,
     /// how the last command or tool call ended
@@ -464,6 +469,25 @@ pub struct CommandOutcome {
     pub text: String,
 }
 
+/// An estate a Create or an Import run made and the window did not open: another estate
+/// was open when the run ended, or opening it was refused or failed. The door's "Open"
+/// button opens it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyEstate {
+    pub config: PathBuf,
+    pub estate: PathBuf,
+}
+
+impl ReadyEstate {
+    /// The estate file's name.
+    pub fn name(&self) -> String {
+        self.estate
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
 /// One `satz init` run behind the Create door, reset when a run starts.
 ///
 /// `init` derives a customer's organization id, billing account and administrator
@@ -481,6 +505,8 @@ pub struct CreateStore {
     pub command: Option<String>,
     /// how the last run ended
     pub outcome: Option<CommandOutcome>,
+    /// the estate the last run made and the window did not open
+    pub ready: Option<ReadyEstate>,
 }
 
 /// The `satz import` run behind the Import door, reset when a run starts.
@@ -508,6 +534,8 @@ pub struct ImportStore {
     pub outcome: Option<CommandOutcome>,
     /// satz's own import report, split out of what the import run printed
     pub report: ImportReport,
+    /// the estate the last run made and the window did not open
+    pub ready: Option<ReadyEstate>,
 }
 
 /// The `satz self-update` run: satz owns its own updater, so the app only runs it and
@@ -519,6 +547,9 @@ pub struct UpdateStore {
     pub log: Vec<CliLine>,
     /// a run is in progress
     pub running: bool,
+    /// the running or last run installs — it is not a `--check-only` run: while it runs
+    /// no estate is opened, since its session would start on the binary being replaced
+    pub installs: bool,
     /// the command line of the running or last run, for the log header
     pub command: Option<String>,
     /// how the last run ended
@@ -581,10 +612,10 @@ pub struct AppStore {
     pub palette_review: bool,
     /// what waits to be shown as a toast
     pub toasts: VecDeque<Toast>,
-    /// every error the window reported, in full, newest last and at most
-    /// [`ERRORS_KEPT`]: an error's toast is only the count, and the Messages drawer lists
+    /// every error and warning the window reported, in full, newest last and at most
+    /// [`MESSAGES_KEPT`]: their toast is only the count, and the Messages drawer lists
     /// these until they are cleared (ADR 0036)
-    pub errors: Vec<Diagnostic>,
+    pub messages: Vec<Diagnostic>,
     pub drawer_open: bool,
     pub estate: EstateStore,
     /// the `satz init` run behind the Create door
@@ -617,7 +648,7 @@ impl AppStore {
             palette_open: false,
             palette_review: false,
             toasts: VecDeque::new(),
-            errors: Vec::new(),
+            messages: Vec::new(),
             drawer_open: false,
             estate: EstateStore::default(),
             create: CreateStore::default(),
@@ -699,35 +730,138 @@ pub fn scroll_to(anchor: &str) {
 #[derive(Clone, Copy, PartialEq)]
 pub struct DiagnosticSelection(pub Signal<Option<Diagnostic>>);
 
-/// Hand the window one thing to say; it shows it as a toast. An error is also kept in
-/// full for the Messages drawer, since its toast says only how many came (ADR 0036).
+/// Hand the window one thing to say; it shows it as a toast. An error and a warning are
+/// also kept in full for the Messages drawer, since their toast says only how many came
+/// (ADR 0036).
 pub fn toast(app: Store<AppStore>, kind: ToastKind, text: impl Into<String>) {
     let text = text.into();
-    if kind == ToastKind::Error {
-        keep_error(&mut app.errors().write(), text.clone());
+    if let Some(severity) = kept_as(kind) {
+        keep_message(&mut app.messages().write(), severity, text.clone());
     }
     app.toasts().write().push_back(Toast { kind, text });
 }
 
-/// An error toast for an error the Messages drawer lists as a message of the estate
+/// The severity a toast of `kind` is kept under for the Messages drawer: an error and a
+/// warning are counted in their toast, so their text is kept; a notice is its own text
+/// and is not.
+pub fn kept_as(kind: ToastKind) -> Option<Severity> {
+    match kind {
+        ToastKind::Error => Some(Severity::Error),
+        ToastKind::Warning => Some(Severity::Warning),
+        ToastKind::Info => None,
+    }
+}
+
+/// A toast for an error or a warning the Messages drawer lists as a message of the estate
 /// already — a reload's check, a write satz refused: counted in the toast and not kept a
 /// second time, since the next reload is what updates the message (ADR 0036).
-pub fn toast_finding(app: Store<AppStore>, kind: ToastKind, text: impl Into<String>) {
+pub fn toast_message(app: Store<AppStore>, kind: ToastKind, text: impl Into<String>) {
     app.toasts().write().push_back(Toast {
         kind,
         text: text.into(),
     });
 }
 
-/// How many of the window's errors the drawer keeps; the oldest goes first.
-pub const ERRORS_KEPT: usize = 50;
+/// How many of the window's messages the drawer keeps; the oldest goes first.
+pub const MESSAGES_KEPT: usize = 50;
 
-/// `text` added to the window's errors as a message of its own, the oldest dropped past
-/// [`ERRORS_KEPT`].
-pub fn keep_error(errors: &mut Vec<Diagnostic>, text: String) {
-    errors.push(Diagnostic::error(text, DiagSource::Window));
-    let over = errors.len().saturating_sub(ERRORS_KEPT);
-    errors.drain(..over);
+/// `text` added to the window's messages as a message of its own, the oldest dropped past
+/// [`MESSAGES_KEPT`].
+pub fn keep_message(messages: &mut Vec<Diagnostic>, severity: Severity, text: String) {
+    messages.push(Diagnostic {
+        severity,
+        ..Diagnostic::error(text, DiagSource::Window)
+    });
+    let over = messages.len().saturating_sub(MESSAGES_KEPT);
+    messages.drain(..over);
+}
+
+/// The messages the Messages drawer lists: the estate's, then those of the reviewed pack,
+/// then the window's own, newest first, each one that no message before it already
+/// carries — a write satz refused is both a message of the estate and the window's
+/// error, with one text. The top bar counts this list, so its number is the drawer's.
+pub fn listed_messages(
+    estate: &[Diagnostic],
+    review: &[Diagnostic],
+    window: &[Diagnostic],
+) -> Vec<Diagnostic> {
+    let mut listed: Vec<Diagnostic> = estate.iter().chain(review).cloned().collect();
+    let own: Vec<Diagnostic> = window
+        .iter()
+        .rev()
+        .filter(|w| !listed.iter().any(|f| f.message == w.message))
+        .cloned()
+        .collect();
+    listed.extend(own);
+    listed
+}
+
+/// [`listed_messages`] of the window as it stands.
+pub fn messages_now(app: Store<AppStore>) -> Vec<Diagnostic> {
+    let review = app
+        .estate()
+        .review()
+        .read()
+        .as_ref()
+        .map(PackReviewState::diagnostics)
+        .unwrap_or_default();
+    listed_messages(
+        &app.estate().diagnostics().read(),
+        &review,
+        &app.messages().read(),
+    )
+}
+
+/// Which kind of estate it is, from satz's presets report: `None` while there is no
+/// report — the estate file has not been read, or does not parse — and then no view
+/// takes it for either kind.
+pub fn mode_of(packs: Option<&PacksReport>) -> Option<EstateMode> {
+    packs.map(|p| p.works_in)
+}
+
+/// Whether the estate holds a preset library ([`PacksReport::has_presets`]): `None`
+/// while its kind is not known, and then nothing that belongs to a library is offered.
+pub fn presets_of(packs: Option<&PacksReport>) -> Option<bool> {
+    packs.map(PacksReport::has_presets)
+}
+
+/// The kind of the open estate ([`mode_of`]), as every view that depends on it reads it.
+pub fn estate_mode(app: Store<AppStore>) -> Option<EstateMode> {
+    mode_of(app.estate().model().read().as_deref().map(|m| &m.packs))
+}
+
+/// Whether the open estate holds a preset library ([`presets_of`]).
+pub fn estate_presets(app: Store<AppStore>) -> Option<bool> {
+    presets_of(app.estate().model().read().as_deref().map(|m| &m.packs))
+}
+
+/// What keeps the open estate from being closed or switched: the command that is running
+/// in it, named. Closing unmounts the estate's coroutine, which drops the running task
+/// and kills its satz with no check and no restore, so the window refuses until the
+/// command has ended or was cancelled. `None` when nothing runs.
+pub fn close_refusal(
+    running: bool,
+    last_command: Option<&str>,
+    writing: Option<&str>,
+) -> Option<String> {
+    let what = if running {
+        last_command.unwrap_or("a command")
+    } else {
+        writing?
+    };
+    Some(format!(
+        "{what} is running: the estate stays open until it has ended. Cancel stops it."
+    ))
+}
+
+/// [`close_refusal`] of the open estate as it stands.
+pub fn close_refusal_now(app: Store<AppStore>) -> Option<String> {
+    let estate = app.estate();
+    close_refusal(
+        estate.running().cloned(),
+        estate.last_command().read().as_deref(),
+        estate.writing().read().as_deref(),
+    )
 }
 
 #[cfg(test)]
@@ -773,6 +907,140 @@ mod tests {
         labels.sort_unstable();
         labels.dedup();
         assert_eq!(labels.len(), all.len());
+    }
+
+    const PACKS: &str = include_str!("../../../satz-studio-core/tests/fixtures/presets-smoke.json");
+
+    /// Without a presets report the estate is of neither kind and is not taken to hold a
+    /// preset library; with one, both are what satz says.
+    #[test]
+    fn the_kind_is_unknown_without_a_presets_report_and_then_no_library_is_assumed() {
+        assert_eq!(mode_of(None), None);
+        assert_eq!(presets_of(None), None);
+        // what the views make of `None`: no Presets destination
+        assert!(!View::primary(presets_of(None).unwrap_or(false)).contains(&View::Presets));
+
+        let library: PacksReport = serde_json::from_str(PACKS).unwrap();
+        assert_eq!(mode_of(Some(&library)), Some(EstateMode::Organization));
+        assert_eq!(presets_of(Some(&library)), Some(true));
+
+        let mut workload = library.clone();
+        workload.works_in = EstateMode::Workload;
+        workload.packs.clear();
+        assert_eq!(mode_of(Some(&workload)), Some(EstateMode::Workload));
+        assert_eq!(presets_of(Some(&workload)), Some(false));
+    }
+
+    /// An error and a warning are counted in their toast, so both are kept for Messages
+    /// under their own severity; a notice is its own text and is not kept.
+    #[test]
+    fn a_warning_is_kept_for_messages_as_an_error_is_and_a_notice_is_not() {
+        assert_eq!(kept_as(ToastKind::Error), Some(Severity::Error));
+        assert_eq!(kept_as(ToastKind::Warning), Some(Severity::Warning));
+        assert_eq!(kept_as(ToastKind::Info), None);
+        let mut kept = Vec::new();
+        keep_message(
+            &mut kept,
+            Severity::Warning,
+            "merge-presets: x.satz is not the library's".to_string(),
+        );
+        assert_eq!(kept[0].severity, Severity::Warning);
+        assert_eq!(kept[0].source, DiagSource::Window);
+    }
+
+    /// The window's messages stand newest first after the estate's and the review's, and
+    /// one whose text a message already carries is not listed twice.
+    #[test]
+    fn the_windows_messages_are_listed_newest_first_and_once() {
+        let refused = Diagnostic::error(
+            "satz refused the answer",
+            DiagSource::Tool("satz_interview".into()),
+        );
+        let reviewed = Diagnostic::error(
+            "the pack has no version",
+            DiagSource::Command("review-preset".into()),
+        );
+        let mut window = Vec::new();
+        for text in [
+            "settings not saved: disk full",
+            "satz refused the answer",
+            "no pack source",
+        ] {
+            keep_message(&mut window, Severity::Error, text.to_string());
+        }
+        let listed: Vec<String> = listed_messages(
+            std::slice::from_ref(&refused),
+            std::slice::from_ref(&reviewed),
+            &window,
+        )
+        .into_iter()
+        .map(|d| d.message)
+        .collect();
+        assert_eq!(
+            listed,
+            [
+                "satz refused the answer",
+                "the pack has no version",
+                "no pack source",
+                "settings not saved: disk full"
+            ]
+        );
+    }
+
+    /// The top bar's count is the length of the drawer's list: the window's own messages
+    /// and the review's count, with no estate message at all.
+    #[test]
+    fn the_messages_count_is_what_the_drawer_lists() {
+        let mut window = Vec::new();
+        keep_message(
+            &mut window,
+            Severity::Error,
+            "publish-pack: refused".to_string(),
+        );
+        keep_message(
+            &mut window,
+            Severity::Warning,
+            "merge-presets: a warning".to_string(),
+        );
+        let reviewed = Diagnostic::error("m", DiagSource::Command("review-preset".into()));
+        assert_eq!(listed_messages(&[], &[], &[]).len(), 0);
+        assert_eq!(listed_messages(&[], &[], &window).len(), 2);
+        assert_eq!(listed_messages(&[], &[reviewed], &window).len(), 3);
+    }
+
+    /// The window keeps its newest messages and lets the oldest go.
+    #[test]
+    fn the_window_keeps_its_newest_messages() {
+        let mut kept = Vec::new();
+        for n in 0..MESSAGES_KEPT + 3 {
+            keep_message(&mut kept, Severity::Error, format!("error {n}"));
+        }
+        assert_eq!(kept.len(), MESSAGES_KEPT);
+        assert_eq!(kept[0].message, "error 3");
+    }
+
+    /// A running command keeps the estate open and is named; so does a write in flight;
+    /// a command that has ended keeps nothing, though its command line is still shown.
+    #[test]
+    fn an_estate_is_not_closed_while_a_command_or_a_write_runs() {
+        let adopt = "satz --config /estates/acme adopt C0example.satz --execute --import";
+        assert_eq!(close_refusal(false, Some(adopt), None), None);
+        assert_eq!(close_refusal(false, None, None), None);
+        let running = close_refusal(true, Some(adopt), None).unwrap();
+        assert_eq!(
+            running,
+            format!(
+                "{adopt} is running: the estate stays open until it has ended. Cancel stops it."
+            )
+        );
+        let writing = close_refusal(false, Some(adopt), Some("satz_interview")).unwrap();
+        assert!(
+            writing.starts_with("satz_interview is running"),
+            "{writing}"
+        );
+        // a running command is the one named, since Cancel reaches it
+        let both = close_refusal(true, Some(adopt), Some("satz adopt")).unwrap();
+        assert!(both.starts_with(adopt), "{both}");
     }
 
     /// An organization's estate has Presets and Packs; an estate without a preset library

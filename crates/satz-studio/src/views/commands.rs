@@ -28,6 +28,7 @@ use dioxus_icons::lucide::{
 };
 use satz_studio_core::satz::CliLine;
 use satz_studio_core::satz::export::extension;
+use satz_studio_core::satz::reports::EstateMode;
 
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
@@ -40,7 +41,7 @@ use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
     AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, ToastKind, command_line,
-    reports_dir, toast,
+    estate_mode, estate_presets, reports_dir, toast,
 };
 use crate::views::review::PackReviewCard;
 use crate::widgets::{Field as TextInput, SwitchRow, Tip};
@@ -544,6 +545,17 @@ pub const APPLY_WORKLOAD: &[&str] = &[
     "apply",
 ];
 
+/// The palette's entries for an estate of `mode`: every command, and for an estate whose
+/// kind is not known every command but the ones that are an organization's estate's alone
+/// — the steps of [`APPLY`] a workload estate does not walk.
+pub fn palette_ids(mode: Option<EstateMode>) -> Vec<&'static str> {
+    PALETTE
+        .iter()
+        .map(|s| s.id)
+        .filter(|id| mode.is_some() || !APPLY.contains(id) || APPLY_WORKLOAD.contains(id))
+        .collect()
+}
+
 /// The palette entries the Documents destination gathers: the goal view against a
 /// catalog and the evidence report, whose result is a document.
 pub const COMPLIANCE: &[&str] = &["require", "report-compliance"];
@@ -979,13 +991,10 @@ pub fn CommandLog() -> Element {
 #[component]
 pub fn CommandPalette() -> Element {
     let app = use_context::<Store<AppStore>>();
-    let ids: Vec<&'static str> = PALETTE.iter().map(|s| s.id).collect();
-    let review = app
-        .estate()
-        .model()
-        .read()
-        .as_deref()
-        .is_none_or(|m| m.packs.has_presets());
+    let ids = palette_ids(estate_mode(app));
+    // the pack review is a preset library's, which an estate of unknown kind is not
+    // taken to hold
+    let review = estate_presets(app) == Some(true);
     rsx! {
         Dialog {
             open: true,
@@ -1001,11 +1010,43 @@ pub fn CommandPalette() -> Element {
     }
 }
 
-/// `text` onto the system clipboard, and a toast saying so.
+/// `text` onto the system clipboard, and a toast saying so once the write has resolved —
+/// or an error naming why it did not.
 pub(crate) fn copy_to_clipboard(app: Store<AppStore>, text: &str) {
-    let literal = serde_json::to_string(text).unwrap_or_default();
-    let _ = document::eval(&format!("navigator.clipboard.writeText({literal})"));
-    toast(app, ToastKind::Info, "Copied");
+    let script = match clipboard_script(text) {
+        Ok(script) => script,
+        Err(e) => {
+            toast(app, ToastKind::Error, format!("not copied: {e}"));
+            return;
+        }
+    };
+    spawn(async move {
+        let written = document::eval(&script).join::<Option<String>>().await;
+        match copied(written.map_err(|e| e.to_string())) {
+            Ok(()) => toast(app, ToastKind::Info, "Copied"),
+            Err(e) => toast(app, ToastKind::Error, e),
+        }
+    });
+}
+
+/// The script that writes `text` to the clipboard and answers `null` once the write has
+/// resolved, or the browser's reason when it was rejected.
+fn clipboard_script(text: &str) -> Result<String, serde_json::Error> {
+    let literal = serde_json::to_string(text)?;
+    Ok(format!(
+        "try {{ await navigator.clipboard.writeText({literal}); return null; }} catch (e) {{ return String(e); }}"
+    ))
+}
+
+/// What the clipboard script answered, as the toast says it: `Ok` for a write that
+/// resolved, the browser's reason for one that was rejected, the eval's own error for a
+/// script that did not run.
+fn copied(answer: Result<Option<String>, String>) -> Result<(), String> {
+    match answer {
+        Ok(None) => Ok(()),
+        Ok(Some(reason)) => Err(format!("not copied: {reason}")),
+        Err(e) => Err(format!("not copied: the clipboard script did not run: {e}")),
+    }
 }
 
 #[cfg(test)]
@@ -1022,6 +1063,48 @@ mod tests {
 
     fn built(id: &str, estate: &str, values: &BTreeMap<String, String>) -> Vec<String> {
         build_args(spec(id), estate, values, Path::new(OUT)).unwrap()
+    }
+
+    /// The palette of an estate whose kind is not known leaves out what is an
+    /// organization's estate's alone; a known kind keeps every command.
+    #[test]
+    fn the_palette_of_an_estate_of_unknown_kind_has_no_bootstrap_and_no_migration() {
+        let unknown = palette_ids(None);
+        for id in ["bootstrap", "bootstrap-check", "migrate"] {
+            assert!(!unknown.contains(&id), "{id}");
+        }
+        for id in ["transpile", "plan", "apply", "whoami"] {
+            assert!(unknown.contains(&id), "{id}");
+        }
+        for mode in [EstateMode::Organization, EstateMode::Workload] {
+            assert_eq!(palette_ids(Some(mode)).len(), PALETTE.len());
+        }
+    }
+
+    /// "Copied" is said for a write that resolved alone: a rejected write is an error
+    /// with the browser's reason, and a script that did not run one with the eval's.
+    #[test]
+    fn a_copy_that_did_not_resolve_is_an_error_naming_the_reason() {
+        assert_eq!(copied(Ok(None)), Ok(()));
+        assert_eq!(
+            copied(Ok(Some(
+                "NotAllowedError: Write permission denied.".to_string()
+            ))),
+            Err("not copied: NotAllowedError: Write permission denied.".to_string())
+        );
+        let e = copied(Err("the webview is gone".to_string())).unwrap_err();
+        assert!(
+            e.starts_with("not copied: the clipboard script did not run"),
+            "{e}"
+        );
+        // the text is a JSON string literal inside the script, awaited
+        let script = clipboard_script("satz plan \"C0example.satz\"\n").unwrap();
+        assert!(
+            script.contains(
+                r#"await navigator.clipboard.writeText("satz plan \"C0example.satz\"\n")"#
+            ),
+            "{script}"
+        );
     }
 
     #[test]

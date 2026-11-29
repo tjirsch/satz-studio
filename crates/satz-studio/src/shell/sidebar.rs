@@ -4,7 +4,7 @@ use crate::components::sidebar::{
     Sidebar, SidebarCollapsible, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent,
     SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
 };
-use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, View};
+use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, View, estate_presets};
 use crate::views::overview::owed_now;
 
 /// The sidebar: the primary destinations in the order the work happens, and Agent and
@@ -25,14 +25,10 @@ pub fn AppSidebar() -> Element {
         .map(|q| q.summary.unanswered)
         .unwrap_or(0);
     let owes = owed_now(app).map_or(0, |owed| owed.len());
-    // a workload estate without a preset library of its own has no Presets
-    // destination; until the model is read the sidebar shows every destination
-    let presets = app
-        .estate()
-        .model()
-        .read()
-        .as_deref()
-        .is_none_or(|m| m.packs.has_presets());
+    // a workload estate without a preset library of its own has no Presets destination,
+    // and neither has an estate whose kind is not known: its file is not read yet, or
+    // does not parse
+    let presets = estate_presets(app).unwrap_or(false);
     let primary: Vec<View> = if has_estate {
         View::primary(presets)
     } else {

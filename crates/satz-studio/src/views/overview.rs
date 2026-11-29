@@ -40,7 +40,9 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::progress::Progress;
-use crate::state::{AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, View};
+use crate::state::{
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, View, mode_of, presets_of,
+};
 use crate::views::commands::{CommandLog, copy_to_clipboard};
 
 /// What the estate is, as the Overview reads it. Borrowed rather than cloned: this is
@@ -124,6 +126,11 @@ fn run_icon(args: &[String], size: u32) -> Element {
     }
 }
 
+/// What the identity card's "Kind" row says while the kind is not known: the presets
+/// report that names it is read with the estate file, and until then the window takes the
+/// estate for neither kind — no Presets destination, no bootstrap, no compliance card.
+pub const KIND_UNKNOWN: &str = "not known until the estate file is read";
+
 /// The Lucide icon of the kind of estate.
 fn mode_icon(mode: EstateMode, size: u32) -> Element {
     match mode {
@@ -141,15 +148,14 @@ pub fn owed(f: &Facts) -> Vec<Owed> {
     // in place and asks git whether that edit can be taken back; outside a work tree, or
     // with no git to ask, it refuses. `satz init` makes no repository, so this is owed
     // from the first minute and would otherwise surface at the first preset update.
-    // An estate without a preset library has none to update, so it owes no repository for it.
-    let no_presets = f.model.is_some_and(|m| !m.packs.has_presets());
-    // Which kind of estate it is. Until the model is read it is taken for an organization's.
-    let mode = f
-        .model
-        .map(|m| m.packs.works_in)
-        .unwrap_or(EstateMode::Organization);
+    // An estate without a preset library has none to update, so it owes no repository for
+    // it — and neither does one that is not known to hold a library.
+    let presets = presets_of(f.model.map(|m| &m.packs));
+    // Which kind of estate it is: `None` until the estate file is read, and then it is
+    // taken for neither kind, so no row that belongs to one kind is owed.
+    let mode = mode_of(f.model.map(|m| &m.packs));
     match f.work_tree {
-        _ if no_presets => {}
+        _ if presets != Some(true) => {}
         Some(WorkTree::Outside(said)) => out.push(Owed {
             id: "repository",
             title: "The estate is not in a git repository".to_string(),
@@ -175,7 +181,9 @@ pub fn owed(f: &Facts) -> Vec<Owed> {
     // The bootstrap is an organization's: `satz bootstrap` creates its folder, its
     // infrastructure project and its estate account. A workload estate was given all
     // three by the organization's estate, and has no bootstrap of its own.
-    if mode == EstateMode::Organization && f.deployment_mode == Some("cloud") && !f.hcl.initialised
+    if mode == Some(EstateMode::Organization)
+        && f.deployment_mode == Some("cloud")
+        && !f.hcl.initialised
     {
         out.push(Owed {
             id: "bootstrap",
@@ -248,10 +256,10 @@ pub fn owed(f: &Facts) -> Vec<Owed> {
                 },
                 detail: first.message.clone(),
                 // an estate without presets has no Presets destination to go to
-                remedies: if no_presets {
-                    Vec::new()
-                } else {
+                remedies: if presets == Some(true) {
                     vec![Remedy::Go(View::Presets)]
+                } else {
+                    Vec::new()
                 },
             });
         }
@@ -336,10 +344,13 @@ pub fn owed(f: &Facts) -> Vec<Owed> {
     // table has no row for), and no command closes it. A workload estate's roles are the
     // organization's to grant and satz checks none of them (its ADR 0101), so what such
     // an estate can owe here is an API on a project of its own; the roles it needs are the
-    // identity card's "Needed roles", information and never an item.
-    if f.diagnostics
-        .iter()
-        .any(|d| d.kind.as_deref() == Some("prerequisites") && d.severity != Severity::Info)
+    // identity card's "Needed roles", information and never an item. Which of the two
+    // rows it is depends on the kind, so an estate whose kind is not known has neither:
+    // Messages carries the messages themselves.
+    if let Some(mode) = mode
+        && f.diagnostics
+            .iter()
+            .any(|d| d.kind.as_deref() == Some("prerequisites") && d.severity != Severity::Info)
     {
         out.push(if mode == EstateMode::Workload {
             Owed {
@@ -801,6 +812,7 @@ fn IdentityCard(facts: Vec<Fact>) -> Element {
     let mut needed_open = use_signal(|| false);
     let open = app.open().cloned();
     let model = app.estate().model().cloned();
+    let mode = mode_of(model.as_deref().map(|m| &m.packs));
     let hcl = app.estate().hcl().cloned();
     let Some(open) = open else {
         return rsx! {};
@@ -849,14 +861,14 @@ fn IdentityCard(facts: Vec<Fact>) -> Element {
                 }
                 dt { "Kind" }
                     dd {
-                        match model.as_deref().map(|m| m.packs.works_in) {
+                        match mode {
                             Some(mode) => rsx! {
                                 Badge { variant: BadgeVariant::Outline,
                                     {mode_icon(mode, 12)}
                                     "{mode.label()}"
                                 }
                             },
-                            None => rsx! { span { class: "overview__unanswered", "not read yet" } },
+                            None => rsx! { span { class: "overview__unanswered", "{KIND_UNKNOWN}" } },
                         }
                     }
                 if let Some(lines) = model.as_deref().map(|m| delegated_by_lines(&m.packs.delegated_by)).filter(|l| !l.is_empty()) {
@@ -887,7 +899,7 @@ fn IdentityCard(facts: Vec<Fact>) -> Element {
                         }
                     }
                 }
-                if model.as_deref().is_some_and(|m| m.packs.works_in == EstateMode::Workload) {
+                if mode == Some(EstateMode::Workload) {
                     dt { "Prerequisites" }
                     dd {
                         "Roles are the organization's to grant "
@@ -1690,6 +1702,33 @@ mod tests {
         assert_eq!(owed(&held)[0].remedies, [Remedy::ShowNotices]);
         let none: [Diagnostic; 0] = [];
         assert!(owed(&facts(None, hcl, Some(&q), Some(&m), &none)).is_empty());
+    }
+
+    /// An estate whose kind is not known is taken for neither kind: it owes no bootstrap,
+    /// no repository for preset updates and neither prerequisites row, whatever else is
+    /// read.
+    #[test]
+    fn an_estate_of_unknown_kind_owes_nothing_that_belongs_to_one_kind() {
+        let q = questions(0, 0);
+        let outside = WorkTree::Outside("fatal: not a git repository".to_string());
+        let mut d = Diagnostic::error("the estate account lacks roles", DiagSource::Check);
+        d.kind = Some("prerequisites".to_string());
+        let mut f = facts(
+            Some("cloud"),
+            HclState::default(),
+            Some(&q),
+            None,
+            std::slice::from_ref(&d),
+        );
+        f.work_tree = Some(&outside);
+        assert_eq!(ids(&owed(&f)), ["not-transpiled"]);
+        // the same facts with the kind read owe all three
+        let m = model(packs(PackLine::Active, 0), loaded());
+        f.model = Some(&m);
+        assert_eq!(
+            ids(&owed(&f)),
+            ["repository", "bootstrap", "prerequisites", "not-transpiled"]
+        );
     }
 
     /// A workload estate's roles are the organization's to grant: what it can owe under

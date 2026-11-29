@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    CircleAlert, CircleCheck, FolderOpen, HousePlus, Lock, Square, Terminal, TriangleAlert,
+    CircleAlert, CircleCheck, FolderOpen, HousePlus, Lock, LogIn, Square, Terminal, TriangleAlert,
 };
 use satz_studio_core::satz::init::{check_target, existing};
 use satz_studio_core::satz::{CliLine, InitOptions};
@@ -101,6 +101,9 @@ pub fn CreateEstate() -> Element {
     let log = app.create().log().cloned();
     let last = app.create().command().cloned();
     let outcome = app.create().outcome().cloned();
+    // the estate the last run made and the window did not open
+    let made = app.create().ready().cloned();
+    let opening = app.opening().read().is_some();
 
     let dir = target().trim().to_string();
     // the same refusal the run would give, said while the folder is being chosen, and
@@ -337,6 +340,22 @@ pub fn CreateEstate() -> Element {
                         p { class: "create__refusal",
                             CircleAlert { size: 18 }
                             "{o.text}"
+                        }
+                    }
+                    if let Some(made) = made {
+                        div { class: "create__actions",
+                            Button {
+                                disabled: opening,
+                                onclick: {
+                                    let made = made.clone();
+                                    move |_| handle.send(AppAction::OpenEstate {
+                                        config: made.config.clone(),
+                                        estate: made.estate.clone(),
+                                    })
+                                },
+                                LogIn { size: 16 }
+                                "Open {made.name()}"
+                            }
                         }
                     }
                     if running {

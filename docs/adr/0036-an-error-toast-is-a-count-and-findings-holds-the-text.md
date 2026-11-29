@@ -73,3 +73,17 @@ showed one error, "the merge needs attention", that named nothing. Now:
   only when the estate has an error.
 - A merge that needs a person is one error per event that asks for one, in the words the
   log prints it (`MergeReport::needs_you`).
+
+## Third amendment (2026-11-29)
+
+A warning raised through `toast` was counted and its text kept nowhere, and a refusal
+shown in a dialog or a card alone — a publish, a pack source, an `mcp-config --write` —
+reached neither a toast nor the drawer. Now:
+
+- `toast` keeps a warning as it keeps an error, under its own severity; the list is
+  `AppStore::messages`, the button reads "Clear the window's messages", and
+  `toast_finding` is named `toast_message`, after the drawer.
+- A refusal a dialog or a card shows is raised through `toast` as well; the dialog and
+  the card keep their text.
+- The top bar's count is the length of the list the drawer shows (`listed_messages`):
+  the estate's messages, the reviewed pack's and the window's own.

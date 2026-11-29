@@ -22,7 +22,7 @@ use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
     AppAction, AppStore, AppStoreStoreExt, SatzStatus, ToastKind, UpdateStoreStoreExt,
-    ahead_sentence, toast,
+    ahead_sentence, toast, update_refused,
 };
 use crate::views::satz_release::SatzReleaseActions;
 use crate::widgets::Field;
@@ -77,6 +77,10 @@ pub fn SettingsView() -> Element {
     // which is the case that matters most.
     let satz_updatable = app.satz().read().updatable().is_some();
     let satz_updating = app.update().running().cloned();
+    // an update replaces the binary the open estate's session runs on, so it waits for
+    // the estate to be closed; "Check only" installs nothing and stays
+    let open_name = app.open().read().as_ref().map(|o| o.name.clone());
+    let update_waits = update_refused(open_name.as_deref(), false);
     let update_command = app.update().command().cloned();
     let update_log = app.update().log().cloned();
     let update_outcome = app.update().outcome().cloned();
@@ -120,7 +124,7 @@ pub fn SettingsView() -> Element {
                             div { class: "settings__row",
                                 Button {
                                     variant: ButtonVariant::Secondary,
-                                    disabled: satz_updating,
+                                    disabled: satz_updating || update_waits.is_some(),
                                     onclick: move |_| handle.send(AppAction::UpdateSatz { check_only: false }),
                                     if satz_updating { "Updating satz…" } else { "Update satz" }
                                 }
@@ -133,6 +137,9 @@ pub fn SettingsView() -> Element {
                                 if satz_updating {
                                     Button { variant: ButtonVariant::Ghost, onclick: move |_| handle.send(AppAction::CancelUpdate), "Cancel" }
                                 }
+                            }
+                            if let Some(why) = &update_waits {
+                                p { class: "settings__label", "{why}" }
                             }
                             if let Some(command) = update_command {
                                 Card { class: "settings__log-card",

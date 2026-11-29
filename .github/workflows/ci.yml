@@ -15,8 +15,11 @@ name: ci
 # `main`. A branch push alone runs nothing, because its pull request runs the same
 # jobs on the branch merged into `main` — running on both is every commit tested
 # twice. `core` is on ubuntu and `platforms` on macOS and Windows, which have their own
-# webview and their own satz installer. A release tag and a manual dispatch run both as well, so release.yml bundles a tree
-# they have passed on.
+# webview and their own satz installer. A manual dispatch runs both as well, and so does
+# a release tag: release.yml calls this workflow (`workflow_call`) as the job its bundle
+# jobs wait for, so a bundle is built and attached only from a tree both jobs have passed
+# on. The tag is no trigger of its own here — it would run every job a second time beside
+# the call.
 #
 # A schedule runs both once a day on `main`, so a satz release that breaks the app is
 # seen the day it ships rather than on the next pull request: every run installs the
@@ -35,9 +38,9 @@ name: ci
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
   schedule:
     - cron: '17 5 * * *'
 
@@ -176,7 +179,8 @@ jobs:
   # A scheduled run that failed: an issue with the run's link, or a comment on the one
   # still open under the same title, so a satz release that breaks the app for several
   # days is one issue. Pull requests, pushes, tags and manual runs report in their own
-  # checks and skip this job.
+  # checks and skip this job. It asks for `issues: write`, so a workflow that calls this
+  # one has to grant that to the calling job, or GitHub refuses the call.
   report:
     needs: [core, platforms]
     if: failure() && github.event_name == 'schedule'
