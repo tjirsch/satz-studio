@@ -1162,12 +1162,13 @@ span[data-style][padding="true"] {
 }
 
 /* A Params row in source mode is one grid of shared rows: the name beside the value's
-   line, "line <n>" beside the explanation, each pair on one baseline whatever their font
-   sizes, then the source field (and the raw line) in the right column. The name and field
+   line, "line <n>" beside the explanation directly under them, each pair on one baseline
+   whatever their font sizes, then the source field (and the raw line) in the right column. The name and field
    wrappers give their parts to the row's grid (display: contents); the tools keep the
    top of the row. Value mode keeps its own layout. */
 .param-row--source {
   align-items: baseline;
+  row-gap: 0;
 }
 
 .param-row--source > .param-row__name,
@@ -1204,6 +1205,7 @@ span[data-style][padding="true"] {
 .param-row--source .param-row__field > .field,
 .param-row--source .param-row__field > .param-row__raw {
   align-self: start;
+  margin-top: 6px;
 }
 
 .param-row--source > .param-row__tools {
