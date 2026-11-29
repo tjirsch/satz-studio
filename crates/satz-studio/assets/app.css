@@ -1168,7 +1168,8 @@ span[data-style][padding="true"] {
    top of the row. Value mode keeps its own layout. */
 .param-row--source {
   align-items: baseline;
-  row-gap: 0;
+  /* the gap between the name and its line number in value mode (.param-row__name) */
+  row-gap: 2px;
 }
 
 .param-row--source > .param-row__name,
