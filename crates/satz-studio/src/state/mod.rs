@@ -39,7 +39,8 @@ use satz_studio_core::settings::Settings;
 pub use ansi::strip_ansi;
 pub use app_actions::{AppAction, app_coroutine, run_line};
 pub use estate_actions::{
-    EstateAction, PackOp, SourceOp, command_line, edit_file, estate_coroutine, quote, reports_dir,
+    EntryOp, EstateAction, PackOp, SourceOp, command_line, edit_file, estate_coroutine, quote,
+    reports_dir,
 };
 pub use pace::{
     ahead_sentence, install_offer, newer_satz_sentence, satz_available, satz_notice,
@@ -364,6 +365,13 @@ pub struct EstateStore {
     /// what the estate publishes, from `satz interfaces` at every reload — or satz's
     /// reason it could not say; `None` until the first reload has asked
     pub interfaces: Option<Result<InterfacesReport, String>>,
+    /// the entries the estate's packs add to its lists (`contributes_<list>`), as satz's
+    /// `estate_contributions` reads them at every reload: what a list's table shows as
+    /// added by a pack and offers no change for
+    pub contributions: Vec<satz_studio_core::entries::Contributed>,
+    /// what satz said to the last entry write a list's form asked for: `Ok` once it is
+    /// on disk, `Err` with satz's refusal as it said it; the form sets `None` as it asks
+    pub entry_change: Option<Result<(), String>>,
     /// the estate's pack sources as `satz pack-source list` names them — or satz's reason
     /// it could not; read when the Packs view first stands, and again after a source is
     /// added or removed

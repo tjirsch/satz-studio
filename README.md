@@ -97,9 +97,18 @@ A workload estate's roles are the organization's to grant, and satz checks none 
 granted, and the APIs they need on the delegation's infrastructure project — the list the
 workload's team hands to the organization's team, which "Copy" puts on the clipboard as
 plain text. Delegated access is
-given in Estate → Interfaces: every list param a preset declares is shown with its entries, and
-"Add" writes one through `satz add-entry` from a form of the declared fields — a named use's
-list by the name the estate binds it, `web.<list>`. A workload
+given through a list a pack declares with an `entries` statement — `delegations`,
+`delegated_projects`, a named use's `web.<list>`: such a list is a table, one row per entry
+and one column per declared field, the key first, on its row in Estate → Params and under
+it in Estate → Interfaces "Lists that take entries". "Add entry", Edit and Remove write
+through satz's own `satz add-entry`, `set-entry` and `remove-entry`, from a form of the
+declared fields with each field's pattern under it; Save sends only the fields that
+changed, and a field emptied takes the declaration's default again. An entry's key is
+locked; "Rename key…" unlocks it after a warning that renaming recreates everything built
+from the entry. A field that reads a
+value is shown as written and kept, a comment inside a changed entry is not kept, and an
+entry the window does not change — one a pack contributes, or one the estate's params do
+not write — carries a key mark "fixed" whose tooltip names the file to change it in. A workload
 estate is created from the interface folders it was given, on the Start screen. Packs
 lists every workload pack the estate uses first, each with a badge per name it is used
 under, then the other files of `packs_dir`:
@@ -188,7 +197,7 @@ that holds them up — in front of apply and bootstrap, which satz refuses.
 
 ## What it needs
 
-- **`satz` 0.119.0 or newer.** `MIN_SATZ` in `crates/satz-studio-core/src/satz/binary.rs`
+- **`satz` 0.123.0 or newer.** `MIN_SATZ` in `crates/satz-studio-core/src/satz/binary.rs`
   names the oldest satz this build works with. It rises when a satz release breaks the
   app or the app starts using something a later satz introduced, not with every satz
   release. Install satz with its installer or bring it up to date with `satz

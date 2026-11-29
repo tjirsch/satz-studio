@@ -5,26 +5,23 @@
 //! and no interface of its own (ADR 0023).
 
 use dioxus::prelude::*;
-use std::collections::BTreeMap;
 
+use satz_studio_core::entries::{EntryList, commented_items};
 use satz_studio_core::satz::reports::{
-    AddEntryArgs, EntryField, ExportHow, ExportRow, InterfaceRow, InterfacesReport, RequestRow,
+    ExportHow, ExportRow, InterfaceRow, InterfacesReport, RequestRow,
 };
 
 use dioxus_icons::lucide::{
-    Braces, Check, CircleAlert, FolderOpen, Globe, Inbox, Key as KeyIcon, Link as LinkIcon,
-    Package, Plus, Search, Tag, Type as TypeIcon, Waypoints,
+    Braces, CircleAlert, FolderOpen, Globe, Inbox, Key as KeyIcon, Link as LinkIcon, Package,
+    Search, Type as TypeIcon, Waypoints,
 };
 
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardHeader};
-use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::progress::Progress;
-use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, ToastKind, toast,
-};
-use crate::widgets::{Field, SwitchRow};
+use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, ToastKind, toast};
+use crate::widgets::EntryTable;
 
 /// The icon of an export's `how` badge.
 fn how_icon(how: ExportHow) -> Element {
@@ -128,56 +125,18 @@ fn ReportCards(report: InterfacesReport) -> Element {
     }
 }
 
-/// The fields of a new entry as `satz_add_entry` takes them: what was typed, a switch as
-/// `true` or `false`, and nothing for a field left as its default.
-pub fn entry_fields(
-    request: &RequestRow,
-    typed: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
-    request
-        .fields
-        .iter()
-        .filter_map(|f| {
-            let value = typed.get(f)?.trim().to_string();
-            if value.is_empty() || request.default_text(f).as_deref() == Some(value.as_str()) {
-                return None;
-            }
-            Some((f.clone(), value))
-        })
-        .collect()
-}
-
-/// The line under a field of a new entry: the pattern its value matches, that a list
-/// takes several values, and — for a field whose default is another field of the entry —
-/// that it takes that field's value when left empty.
-pub fn entry_field_hint(request: &RequestRow, field: &str, kind: EntryField) -> String {
-    let mut parts = Vec::new();
-    if let Some(p) = request.patterns.get(field) {
-        parts.push(format!("matches {p}"));
-    } else if kind == EntryField::List {
-        parts.push("several values, separated by commas".to_string());
-    }
-    if let Some(other) = request.field_defaults.get(field) {
-        parts.push(format!("empty takes the entry's {other}"));
-    }
-    parts.join("; ")
-}
-
-/// The list params the estate's packs declare, each with the entries it holds and a form that
-/// adds one: a delegation, a delegated resource, a subnet. The form is built from
-/// the declaration — one field per declared field, its pattern under it, its default as
-/// the value an untouched field keeps — and the entry is written by satz's own writer
-/// (`satz_add_entry`), which checks it against the same declaration. A named use's list is
-/// the one the estate binds as `<name>.<list>`, and the entry is added to it by that name.
+/// The list params the estate's packs declare with `entries` — a delegation, a delegated
+/// resource, a subnet — each with its declaration and its entry table (`EntryTable`, ADR
+/// 0040), the same table Estate → Params shows on a list the estate binds. A list the
+/// estate does not bind yet stands here alone, and its first entry is added here. A named
+/// use's list is the one the estate binds as `<name>.<list>`.
 #[component]
 fn RequestsCard(requests: Vec<RequestRow>) -> Element {
-    let handle = use_coroutine_handle::<EstateAction>();
     let app = use_context::<Store<AppStore>>();
     let loading = app.estate().loading().cloned();
-    // the list an entry is being added to, and what was typed for it
-    let mut adding = use_signal(|| None::<RequestRow>);
-    let mut typed = use_signal(BTreeMap::<String, String>::new);
-    let current = adding();
+    let model = app.estate().model().cloned();
+    let cst = app.estate().cst().cloned();
+    let contributions = app.estate().contributions().cloned();
     rsx! {
         Card { class: "interfaces__card",
             CardHeader {
@@ -188,8 +147,12 @@ fn RequestsCard(requests: Vec<RequestRow>) -> Element {
             }
             CardContent {
                 p { class: "interfaces__supporting",
-                    "A pack declares what an entry of its list is: delegated access, a subnet, a budget. \"Add\" writes one into this estate ("
+                    "A pack declares what an entry of its list is: delegated access, a subnet, a budget. The table under each list adds, changes and removes this estate's own entries ("
                     code { "satz add-entry" }
+                    ", "
+                    code { "set-entry" }
+                    ", "
+                    code { "remove-entry" }
                     "); a workload's team asks for one in a request file, "
                     code { "contributes_<list param>" }
                     ", checked with "
@@ -197,115 +160,40 @@ fn RequestsCard(requests: Vec<RequestRow>) -> Element {
                     "."
                 }
                 for r in requests {
-                    div { key: "{r.param}", class: "interfaces__export",
-                        div { class: "interfaces__export-head",
-                            code { class: "interfaces__export-name", "{r.param}" }
-                            Badge { variant: BadgeVariant::Outline,
-                                KeyIcon { size: 12 }
-                                "key {r.key}"
-                            }
-                            span { class: "interfaces__supporting",
-                                {format!("{} entr{}", r.entries, if r.entries == 1 { "y" } else { "ies" })}
-                            }
-                            span { class: "grow" }
-                            code { class: "interfaces__at", "{r.file}:{r.line}" }
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                disabled: loading,
-                                onclick: {
-                                    let r = r.clone();
-                                    move |_| {
-                                        typed.set(BTreeMap::new());
-                                        adding.set(Some(r.clone()));
+                    {
+                        let bound = model.as_ref().and_then(|m| m.params.iter().find(|p| p.name == r.param).cloned());
+                        let commented = match (&bound, &cst) {
+                            (Some(row), Some(cst)) => commented_items(cst, row.id),
+                            _ => Vec::new(),
+                        };
+                        let list = EntryList::build(&r, bound.as_ref().map(|b| &b.value), &commented, &contributions);
+                        rsx! {
+                            div { key: "{r.param}", class: "interfaces__export",
+                                div { class: "interfaces__export-head",
+                                    code { class: "interfaces__export-name", "{r.param}" }
+                                    Badge { variant: BadgeVariant::Outline,
+                                        KeyIcon { size: 12 }
+                                        "key {r.key}"
                                     }
-                                },
-                                Plus { size: 16 }
-                                "Add"
-                            }
-                        }
-                        code { class: "interfaces__value", {r.fields_shown()} }
-                        if let Some(d) = r.description.clone() {
-                            p { class: "interfaces__supporting", "{d}" }
-                        }
-                        if let Some(name) = &r.named {
-                            p { class: "interfaces__supporting",
-                                "The list of the named use " code { "{name}" } ": this estate binds it, and no request file adds to it."
-                            }
-                        }
-                        if !r.keys().is_empty() {
-                            div { class: "interfaces__entries",
-                                for k in r.keys() {
-                                    Badge { key: "{k}", variant: BadgeVariant::Outline,
-                                        Tag { size: 12 }
-                                        "{k}"
+                                    span { class: "interfaces__supporting",
+                                        {format!("{} entr{}", r.entries, if r.entries == 1 { "y" } else { "ies" })}
+                                    }
+                                    span { class: "grow" }
+                                    code { class: "interfaces__at", "{r.file}:{r.line}" }
+                                }
+                                code { class: "interfaces__value", {r.fields_shown()} }
+                                if let Some(d) = r.description.clone() {
+                                    p { class: "interfaces__supporting", "{d}" }
+                                }
+                                if let Some(name) = &r.named {
+                                    p { class: "interfaces__supporting",
+                                        "The list of the named use " code { "{name}" } ": this estate binds it, and no request file adds to it."
                                     }
                                 }
+                                EntryTable { list, disabled: loading }
                             }
                         }
                     }
-                }
-            }
-        }
-        Dialog {
-            open: current.is_some(),
-            on_open_change: move |now: bool| {
-                if !now {
-                    adding.set(None);
-                }
-            },
-            class: "interfaces__add",
-            DialogTitle {
-                {current.as_ref().map(|r| format!("Add an entry to {}", r.param)).unwrap_or_default()}
-            }
-            div { class: "dialog-body",
-                if let Some(r) = current.clone() {
-                    if let Some(d) = r.description.clone() {
-                        p { class: "interfaces__supporting", "{d}" }
-                    }
-                    for f in r.fields.clone() {
-                        {
-                            let key = f.clone();
-                            let value = typed().get(&f).cloned().unwrap_or_else(|| r.default_text(&f).unwrap_or_default());
-                            match r.field_kind(&f) {
-                                EntryField::Bool => rsx! {
-                                    SwitchRow {
-                                        key: "{f}",
-                                        label: f.clone(),
-                                        checked: value == "true",
-                                        onchange: move |v: bool| { typed.write().insert(key.clone(), v.to_string()); },
-                                    }
-                                },
-                                kind => rsx! {
-                                    Field {
-                                        key: "{f}",
-                                        label: if f == r.key { format!("{f} (names the entry)") } else { f.clone() },
-                                        value,
-                                        monospace: true,
-                                        supporting: entry_field_hint(&r, &f, kind),
-                                        oninput: move |v: String| { typed.write().insert(key.clone(), v); },
-                                    }
-                                },
-                            }
-                        }
-                    }
-                }
-            }
-            div { class: "dialog-actions",
-                Button { variant: ButtonVariant::Ghost, onclick: move |_| adding.set(None), "Cancel" }
-                Button {
-                    onclick: move |_| {
-                        if let Some(r) = adding() {
-                            let fields = entry_fields(&r, &typed());
-                            if !fields.contains_key(&r.key) {
-                                toast(app, ToastKind::Error, format!("an entry is named by its {}", r.key));
-                                return;
-                            }
-                            handle.send(EstateAction::AddEntry(AddEntryArgs { list: r.param.clone(), fields }));
-                            adding.set(None);
-                        }
-                    },
-                    Check { size: 16 }
-                    "Add"
                 }
             }
         }
@@ -434,85 +322,5 @@ mod tests {
             .find(|e| e.how == ExportHow::Map)
             .expect("the showcase exports a map");
         assert!(how_label(map).starts_with("map · "), "{}", how_label(map));
-    }
-    fn projects() -> RequestRow {
-        serde_json::from_value(serde_json::json!({
-            "param": "delegated_projects", "key": "name",
-            "fields": ["name", "delegation", "apis", "budgets"],
-            "patterns": {"name": "[a-z][a-z0-9-]*"},
-            "description": null, "entries": 1,
-            "rows": [{"name": "payments", "delegation": "payments", "apis": ["iam.googleapis.com"], "budgets": false}],
-            "defaults": {"apis": ["iam.googleapis.com", "storage.googleapis.com"], "budgets": false},
-            "file": "presets/delegated-projects.satz", "line": 60
-        }))
-        .unwrap()
-    }
-
-    /// The form is the declaration: a field is typed as its default says, shows its
-    /// default as satz takes it, and the list's entries are named by their key.
-    #[test]
-    fn a_declared_list_says_how_each_field_is_typed_and_what_it_holds() {
-        let r = projects();
-        assert_eq!(r.field_kind("budgets"), EntryField::Bool);
-        assert_eq!(r.field_kind("apis"), EntryField::List);
-        assert_eq!(r.field_kind("name"), EntryField::Text);
-        assert_eq!(
-            r.default_text("apis").as_deref(),
-            Some("iam.googleapis.com,storage.googleapis.com")
-        );
-        assert_eq!(r.default_text("budgets").as_deref(), Some("false"));
-        assert_eq!(r.default_text("name"), None);
-        assert_eq!(r.keys(), ["payments"]);
-    }
-
-    /// The line under a field says the pattern, that a list takes several values, and that
-    /// a field whose default is another field of the entry takes that field's value empty.
-    #[test]
-    fn a_field_says_its_pattern_and_the_field_it_defaults_to() {
-        let mut r = projects();
-        r.field_defaults
-            .insert("delegation".to_string(), "name".to_string());
-        assert_eq!(
-            entry_field_hint(&r, "name", EntryField::Text),
-            "matches [a-z][a-z0-9-]*"
-        );
-        assert_eq!(
-            entry_field_hint(&r, "apis", EntryField::List),
-            "several values, separated by commas"
-        );
-        assert_eq!(
-            entry_field_hint(&r, "delegation", EntryField::Text),
-            "empty takes the entry's name"
-        );
-        assert_eq!(entry_field_hint(&r, "budgets", EntryField::Bool), "");
-    }
-
-    /// Only what was typed and differs from the default is sent: satz leaves a default out
-    /// of the entry it writes, and so does the form.
-    #[test]
-    fn an_entry_carries_what_was_typed_and_no_untouched_default() {
-        let r = projects();
-        let typed = BTreeMap::from([
-            ("name".to_string(), " rag ".to_string()),
-            ("delegation".to_string(), "rag".to_string()),
-            ("budgets".to_string(), "true".to_string()),
-            (
-                "apis".to_string(),
-                "iam.googleapis.com,storage.googleapis.com".to_string(),
-            ),
-        ]);
-        assert_eq!(
-            entry_fields(&r, &typed),
-            BTreeMap::from([
-                ("name".to_string(), "rag".to_string()),
-                ("delegation".to_string(), "rag".to_string()),
-                ("budgets".to_string(), "true".to_string()),
-            ])
-        );
-        let untouched = BTreeMap::from([
-            ("budgets".to_string(), "false".to_string()),
-            ("delegation".to_string(), String::new()),
-        ]);
-        assert!(entry_fields(&r, &untouched).is_empty());
     }
 }

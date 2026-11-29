@@ -20,7 +20,10 @@ use crate::state::{
     AppStore, AppStoreStoreExt, DiagnosticSelection, EstateAction, EstateStoreStoreExt,
 };
 use crate::views::{line_text, value_source};
-use crate::widgets::{Draft, Field, FieldKind, SourceTags, Tree, TreeItem, TypedField};
+use crate::widgets::{
+    Draft, Field, FieldKind, SourceLine, SourceTags, Tip, Tree, TreeItem, TypedField,
+    source_explanation,
+};
 
 /// Branches deeper than this start collapsed.
 const OPEN_DEPTH: usize = 2;
@@ -407,13 +410,14 @@ fn AttrRowView(
                     }
                 } else if in_source {
                     div { class: "attr-row__tags", SourceTags { value: row.value.clone() } }
+                    SourceLine { explanation: source_explanation(&row.value, raw_empty), error: raw_empty }
                     Field {
                         label: "Satz source",
+                        label_hidden: true,
                         value: raw(),
                         monospace: true,
                         disabled: loading,
                         error: raw_empty,
-                        supporting: if raw_empty { "a value is needed".to_string() } else { "written as typed: a string keeps its quotes, a bare name is a param reference".to_string() },
                         oninput: move |v: String| raw.set(v),
                         onenter: {
                             let commit_raw = commit_raw.clone();
@@ -440,27 +444,29 @@ fn AttrRowView(
             }
             div { class: "attr-row__tools",
                 if !locked {
-                    Button {
-                        variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                        size: ButtonSize::Icon,
-                        title: if in_source { "Edit as a value" } else { "Edit the Satz source" },
-                        "aria-label": if in_source { "Edit as a value" } else { "Edit the Satz source" },
-                        "aria-pressed": if in_source { "true" } else { "false" },
-                        disabled: value_draft.is_none(),
-                        onclick: move |_| {
-                            mode.set(if mode() == EditMode::Source { EditMode::Value } else { EditMode::Source });
-                        },
-                        Code { size: 16 }
+                    Tip { text: String::from(if in_source { "Back to the typed field: edit the value itself, satz writes its quotes." } else { "Edit the Satz source: the value as the estate file writes it — a string with its quotes, a reference to a param, a named read." }),
+                        Button {
+                            variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                            size: ButtonSize::Icon,
+                            "aria-label": if in_source { "Edit as a value" } else { "Edit the Satz source" },
+                            "aria-pressed": if in_source { "true" } else { "false" },
+                            disabled: value_draft.is_none(),
+                            onclick: move |_| {
+                                mode.set(if mode() == EditMode::Source { EditMode::Value } else { EditMode::Source });
+                            },
+                            Code { size: 16 }
+                        }
                     }
                 }
-                Button {
-                    variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                    size: ButtonSize::Icon,
-                    title: "Show the line",
-                    "aria-label": "Show the line",
-                    "aria-pressed": if show_raw() { "true" } else { "false" },
-                    onclick: move |_| show_raw.toggle(),
-                    TextAlignStart { size: 16 }
+                Tip { text: String::from(if show_raw() { "Hide the line of the estate file." } else { "Show the line of the estate file this value stands on, as written." }),
+                    Button {
+                        variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                        size: ButtonSize::Icon,
+                        "aria-label": "Show the line",
+                        "aria-pressed": if show_raw() { "true" } else { "false" },
+                        onclick: move |_| show_raw.toggle(),
+                        TextAlignStart { size: 16 }
+                    }
                 }
             }
         }

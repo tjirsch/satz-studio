@@ -4,17 +4,20 @@
 //! in value mode or as its Satz source in source mode. A commit is one
 //! `Edit::ReplaceParam` through the app's own writer. A group's pack name opens the pack
 //! where it is listed — Packs for a workload pack, Presets for a library preset
-//! ([`pack_place`]) — and a param a question asks opens that question in Decisions.
+//! ([`pack_place`]) — and a param a question asks opens that question in Decisions. A
+//! list with an `entries` statement is no field: it is the entry table (`EntryTable`,
+//! ADR 0040), whose writes are satz's own.
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
     Boxes, CircleQuestionMark, Code, FileText, MessageCircleQuestionMark, SlidersHorizontal,
     TextAlignStart,
 };
-use satz_studio_core::cst::TypedValue;
+use satz_studio_core::cst::{Cst, TypedValue};
 use satz_studio_core::edit::Edit;
+use satz_studio_core::entries::{Contributed, EntryList, commented_items};
 use satz_studio_core::model::{EditMode, ParamRow, SourceValue};
-use satz_studio_core::satz::reports::{PackRole, PacksReport};
+use satz_studio_core::satz::reports::{PackRole, PacksReport, RequestRow};
 
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::{Card, CardContent};
@@ -25,7 +28,10 @@ use crate::state::{
 };
 use crate::views::{line_text, value_source};
 use crate::widgets::marks::OneWayBadge;
-use crate::widgets::{Draft, Field, FieldKind, SourceTags, TypedField};
+use crate::widgets::{
+    Draft, EntryTable, Field, FieldKind, SourceLine, SourceTags, Tip, TypedField,
+    source_explanation,
+};
 
 /// The group a row belongs to: the pack whose question asks for it, else the estate.
 pub const ESTATE_GROUP: &str = "estate";
@@ -84,6 +90,24 @@ pub fn pack_place(file: &str, workload: Option<String>, presets: &PacksReport) -
         .map(|p| Focus::Preset(p.path.clone()))
 }
 
+/// The entry table of a param that is a list with an `entries` statement: the
+/// declaration `satz interfaces` reports for it — a named use's list by its dotted name —
+/// over the estate's own value of the list. `None` for every other param.
+pub fn entry_list(
+    row: &ParamRow,
+    lists: &[RequestRow],
+    cst: &Cst,
+    contributions: &[Contributed],
+) -> Option<EntryList> {
+    let request = lists.iter().find(|r| r.param == row.name)?;
+    Some(EntryList::build(
+        request,
+        Some(&row.value),
+        &commented_items(cst, row.id),
+        contributions,
+    ))
+}
+
 #[component]
 pub fn ParamsPane() -> Element {
     let app = use_context::<Store<AppStore>>();
@@ -91,6 +115,11 @@ pub fn ParamsPane() -> Element {
     let model = app.estate().model().cloned();
     let cst = app.estate().cst().cloned();
     let loading = app.estate().loading().cloned();
+    let lists: Vec<RequestRow> = match &*app.estate().interfaces().read() {
+        Some(Ok(report)) => report.list_params.clone(),
+        _ => Vec::new(),
+    };
+    let contributions = app.estate().contributions().cloned();
     let (Some(model), Some(cst)) = (model, cst) else {
         return rsx! {
             div { class: "pane params",
@@ -156,8 +185,9 @@ pub fn ParamsPane() -> Element {
                                 {
                                     let source = value_source(&cst, row.id).unwrap_or_default();
                                     let line = line_text(&cst, row.line);
+                                    let entries = entry_list(&row, &lists, &cst, &contributions);
                                     rsx! {
-                                        ParamRowView { key: "{row.name}:{source}", row, source, line, loading }
+                                        ParamRowView { key: "{row.name}:{source}", row, source, line, loading, entries }
                                     }
                                 }
                             }
@@ -190,7 +220,13 @@ pub fn asked_in(row: &ParamRow) -> Option<Focus> {
 }
 
 #[component]
-fn ParamRowView(row: ParamRow, source: String, line: String, loading: bool) -> Element {
+fn ParamRowView(
+    row: ParamRow,
+    source: String,
+    line: String,
+    loading: bool,
+    entries: Option<EntryList>,
+) -> Element {
     let app = use_context::<Store<AppStore>>();
     let handle = use_coroutine_handle::<EstateAction>();
     let here = Focus::Param(row.name.clone());
@@ -228,34 +264,41 @@ fn ParamRowView(row: ParamRow, source: String, line: String, loading: bool) -> E
     let supporting = supporting_text(&row);
 
     rsx! {
-        div { class: "param-row", id: "{anchor}",
+        div {
+            class: if in_source && entries.is_none() { "param-row param-row--source" } else { "param-row" },
+            id: "{anchor}",
             div { class: "param-row__name",
-                code { title: "{row.name}", "{row.own_name()}" }
-                span { class: "param-row__line", "line {row.line}" }
-                if row.one_way_door {
-                    OneWayBadge {}
-                }
-                if let Some(asked) = asked {
-                    Button {
-                        variant: ButtonVariant::Link,
-                        size: ButtonSize::Xs,
-                        title: "Open the question that asks for this param",
-                        onclick: move |_| go_to(app, asked.clone()),
-                        MessageCircleQuestionMark { size: 12 }
-                        "Asked in Decisions"
+                div { class: "param-row__title",
+                    if row.one_way_door {
+                        OneWayBadge {}
                     }
+                    if let Some(asked) = asked {
+                        Button {
+                            variant: ButtonVariant::Link,
+                            size: ButtonSize::Xs,
+                            title: "Open the question that asks for this param",
+                            onclick: move |_| go_to(app, asked.clone()),
+                            MessageCircleQuestionMark { size: 12 }
+                            "Asked in Decisions"
+                        }
+                    }
+                    code { title: "{row.name}", "{row.own_name()}" }
                 }
+                span { class: "param-row__line", "line {row.line}" }
             }
             div { class: "param-row__field",
-                if in_source {
+                if let Some(list) = entries.clone() {
+                    EntryTable { list, disabled: loading }
+                } else if in_source {
                     div { class: "param-row__tags", SourceTags { value: row.value.clone() } }
+                    SourceLine { explanation: source_explanation(&row.value, raw_empty), error: raw_empty }
                     Field {
                         label: "Satz source",
+                        label_hidden: true,
                         value: raw(),
                         monospace: true,
                         disabled: loading,
                         error: raw_empty,
-                        supporting: if raw_empty { "a value is needed".to_string() } else { "written as typed: a string keeps its quotes, a bare name is a param reference".to_string() },
                         oninput: move |v: String| raw.set(v),
                         onenter: {
                             let commit_raw = commit_raw.clone();
@@ -290,29 +333,33 @@ fn ParamRowView(row: ParamRow, source: String, line: String, loading: bool) -> E
                         TooltipTrigger {
                             CircleQuestionMark { size: 20, class: "param-row__help" }
                         }
-                        TooltipContent { "{why}" }
+                        TooltipContent { class: "tip__content", "{why}" }
                     }
                 }
-                Button {
-                    variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                    size: ButtonSize::Icon,
-                    title: if in_source { "Edit as a value" } else { "Edit the Satz source" },
-                    "aria-label": if in_source { "Edit as a value" } else { "Edit the Satz source" },
-                    "aria-pressed": if in_source { "true" } else { "false" },
-                    disabled: value_draft.is_none(),
-                    onclick: move |_| {
-                        mode.set(if mode() == EditMode::Source { EditMode::Value } else { EditMode::Source });
-                    },
-                    Code { size: 16 }
+                if entries.is_none() {
+                Tip { text: String::from(if in_source { "Back to the typed field: edit the value itself, satz writes its quotes." } else { "Edit the Satz source: the value as the estate file writes it — a string with its quotes, a reference to a param, a named read." }),
+                    Button {
+                        variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                        size: ButtonSize::Icon,
+                        "aria-label": if in_source { "Edit as a value" } else { "Edit the Satz source" },
+                        "aria-pressed": if in_source { "true" } else { "false" },
+                        disabled: value_draft.is_none(),
+                        onclick: move |_| {
+                            mode.set(if mode() == EditMode::Source { EditMode::Value } else { EditMode::Source });
+                        },
+                        Code { size: 16 }
+                    }
                 }
-                Button {
-                    variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                    size: ButtonSize::Icon,
-                    title: "Show the line",
-                    "aria-label": "Show the line",
-                    "aria-pressed": if show_raw() { "true" } else { "false" },
-                    onclick: move |_| show_raw.toggle(),
-                    TextAlignStart { size: 16 }
+                }
+                Tip { text: String::from(if show_raw() { "Hide the line of the estate file." } else { "Show the line of the estate file this value stands on, as written." }),
+                    Button {
+                        variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                        size: ButtonSize::Icon,
+                        "aria-label": "Show the line",
+                        "aria-pressed": if show_raw() { "true" } else { "false" },
+                        onclick: move |_| show_raw.toggle(),
+                        TextAlignStart { size: 16 }
+                    }
                 }
             }
         }

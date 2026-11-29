@@ -1138,6 +1138,96 @@ span[data-style][padding="true"] {
   min-height: 40px;
 }
 
+/* Estate → Params: the name right-aligned against its field and its first line level
+   with the top of the field's box, the line number under it, small and muted; a mark or
+   "Asked in Decisions" stands before the name on its line */
+.param-row .param-row__name {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: flex-start;
+  min-height: 0;
+  padding-top: 2px;
+  gap: 2px;
+  text-align: right;
+}
+
+/* the explanation over a field that edits a value as Satz source: one line, cut with an
+   ellipsis */
+.source-line {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A Params row in source mode is one grid of shared rows: the name beside the value's
+   line, "line <n>" beside the explanation directly under them, each pair on one baseline
+   whatever their font sizes, then the source field (and the raw line) in the right column. The name and field
+   wrappers give their parts to the row's grid (display: contents); the tools keep the
+   top of the row. Value mode keeps its own layout. */
+.param-row--source {
+  align-items: baseline;
+  /* the gap between the name and its line number in value mode (.param-row__name) */
+  row-gap: 2px;
+  /* the two text lines take their own height; the tools, taller than a text line, span
+     into the field's row, which is the one that gives */
+  grid-template-rows: auto auto 1fr;
+}
+
+.param-row--source > .param-row__name,
+.param-row--source > .param-row__field {
+  display: contents;
+}
+
+.param-row--source .param-row__title {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.param-row--source .param-row__line {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: end;
+}
+
+.param-row--source .param-row__field > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.param-row--source .param-row__tags {
+  grid-row: 1;
+  padding: 0;
+}
+
+.param-row--source .source-line {
+  grid-row: 2;
+}
+
+.param-row--source .param-row__field > .field,
+.param-row--source .param-row__field > .param-row__raw {
+  align-self: start;
+  margin-top: 6px;
+}
+
+.param-row--source > .param-row__tools {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+  align-self: start;
+}
+
+.param-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.param-row__title > code,
 .param-row__name > code,
 .attr-row__name > code {
   font-size: 13px;
@@ -2184,14 +2274,151 @@ span[data-style][padding="true"] {
 }
 
 /* the entries a declared list holds, as badges, and the dialog that adds one */
-.interfaces__entries {
+.interfaces__add {
+  min-width: min(560px, 92vw);
+}
+
+/* Every tooltip of the window (Tip, SourceTags, a param's why): as wide as its words up
+   to a readable measure, never squeezed to the width of its trigger — the library's
+   content sits inside the trigger's box, so a narrow cell would wrap it a letter at a
+   time. Width only; the look is the library's. The class is doubled to stand over the
+   library's own `max-width`. */
+.tip__content.tip__content {
+  width: max-content;
+  max-width: min(28rem, 90vw);
+  white-space: normal;
+}
+
+/* The entry table of a list with an `entries` statement (src/widgets/entry_table.rs):
+   a plain table, the library has none; Estate → Params and Estate → Interfaces. */
+.entry-table {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.entry-table__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-weight: 400;
+  user-select: text;
+}
+
+.entry-table__table th {
+  padding: 4px 16px 4px 0;
+  border-bottom: 1px solid var(--primary-color-6);
+  text-align: left;
+  font-weight: 500;
+  color: var(--secondary-color-5);
+}
+
+.entry-table__table td {
+  padding: 6px 16px 6px 0;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.entry-table__table tbody tr + tr td {
+  border-top: 1px solid var(--primary-color-6);
+}
+
+.entry-table__table code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.entry-table__actions {
+  width: 1%;
+  padding-right: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.entry-table__default,
+.entry-table__empty,
+.entry-table__supporting {
+  color: var(--secondary-color-5);
+}
+
+.entry-table__read {
+  font-style: italic;
+}
+
+.entry-table__empty,
+.entry-table__supporting {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.entry-table__foot {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.entry-table__key {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.interfaces__add {
-  min-width: min(560px, 92vw);
+/* The entry form: a label beside its input, all the labels right-aligned in one column
+   and the inputs in the next, so every pair meets at one vertical line; the line under a
+   field stands under its input. Each field's own parts are placed on the form's grid
+   (subgrid); below 600px the fields stack as everywhere else. */
+@media (min-width: 600px) {
+  .entry-form {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 12px;
+    align-items: center;
+  }
+
+  .entry-form > .field,
+  .entry-form > .switch-row,
+  .entry-form > .tag-list {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    row-gap: 6px;
+    align-items: center;
+  }
+
+  .entry-form > .tag-list > .field {
+    display: contents;
+  }
+
+  .entry-form > .field > label,
+  .entry-form > .switch-row > label,
+  .entry-form > .tag-list > .field > label {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .entry-form > .field > :not(label),
+  .entry-form > .switch-row > :not(label),
+  .entry-form > .tag-list > :not(.field),
+  .entry-form > .tag-list > .field > :not(label) {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .entry-form > .field > input,
+  .entry-form > .tag-list > .field > input {
+    justify-self: stretch;
+  }
+}
+
+@media (max-width: 599px) {
+  .entry-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
 }
 
 .overview__delegated p {

@@ -110,6 +110,7 @@ Two crates in one workspace, satz pinned once as the submodule `vendor/satz`
 | `src/edit/` | the edit primitives and the write discipline (section 4b): `apply.rs` the splice and its proof, `commit.rs` the temp file and the rename, `check.rs` the two checkers, `snapshot.rs` the delegated write — `delegated_write` is the write lock, the record and `Snapshot::delegate` with `McpChecker`, the one path every delegated write of the app takes | `Edit`, `EditSession`, `Proposed`, `Committed`, `Rollback`, `Checker`, `CheckFailure`, `McpChecker`, `CliChecker`, `Snapshot`, `Delegated`, `NotLanded`, `Cause`, `Restore`, `delegated_write`, `sha256_hex` |
 | `src/schema.rs` | the provider schema as `satz update-schema` writes it, the types lifted from satz's `src/schema.rs`; `load_all` reads every `*.json` in `schema_dir` and is `SchemaError::Missing` for a directory that is absent or holds no resource type; `AttrType` decodes Terraform's type expression and prints it in Terraform's spelling | `ResourceRegistry`, `AttrType`, `BlockSchema`, `AttributeSchema`, `SchemaError` |
 | `src/model/` | the view model, built pure and rebuilt after every commit and reload: `outline.rs` classifies the blocks as satz's `EstateResolver` and `is_child` do, `params.rs` joins the `params { }` block with the questions — a dotted param whose first part names a top-level `use … named <name>` belongs to that named use (`ParamRow::named`, a `NamedUse` with its name and path; satz's ADR 0109) and is joined with the use's question by its dotted subject, a `p = none` is `SourceValue::None`, declared with no value (satz's ADR 0106), and a `locals { }` block is never a row — and holds `answer_kind`, the shape an interview answer is typed in — satz's own, read off the report (for a param every file declares `none`, the shape satz reads from where it is read, its ADR 0108), else text, `value.rs` decodes a string as satz's lexer reads it, and `hcl_blocks` reads the file's `hcl` statements with whether each carries a `trust` reason. The packs are satz's `PacksReport`, carried as `satz_presets` returned it, with the phase comment above each `use` line by its number ([ADR 0018](adr/0018-the-packs-view-shows-satzs-pack-graph.md)) | `EstateModel`, `ResourceNode`, `ResourceKind`, `AttrRow`, `ParamRow`, `NamedUse`, `ParamKind`, `SourceValue`, `StrPart`, `EditMode`, `HclBlock`, `SchemaStatus`, `answer_kind` |
+| `src/entries.rs` | a list with an `entries` statement as the window edits it ([ADR 0040](adr/0040-a-value-is-edited-over-its-grammar-node-and-a-list-with-entries-through-satz.md)), pure: `EntryList::build` joins `satz interfaces`' declaration and resolved rows with the estate's own value of the list (`SourceValue::Obj` carries an object's keys and values) and the contributions `EstateDir::contributions` reads through satz-core's `estate_contributions`, into columns — the key first — and rows whose `Origin` is the estate's own, a pack's contribution or neither, each cell written, a default or a read kept as written; `commented_items` says which items hold a comment; `Form` is a dialog's fields, and `add_args` and `set_args` work out the arguments of `satz_add_entry` and `satz_set_entry` from it — only what changed, an emptied field unset, a new key the `rename` only once the form unlocked it | `EntryList`, `EntryRow`, `Origin`, `Cell`, `Form`, `Input`, `Contributed` |
 | `src/git.rs` | what `satz merge-presets` needs from git: it edits the estate file in place and asks `git status` in the estate file's directory for the undo, refusing outside a work tree or without git. `WorkTree::read` asks `git rev-parse --is-inside-work-tree` in that directory — a repository above it counts — and answers `Inside`, `Outside` with git's own words, or `NoGit`; `init_steps` are `git init -b main`, `git add -A` and one commit naming the estate; `run` streams one git command's lines and is cancellable | `WorkTree`, `GitError`, `init_steps`, `run` |
 | `src/satz/binary.rs` | where satz is and which version: the Settings override, `PATH`, `~/.local/bin/satz` (`satz.exe` on Windows — `home_bin_dir` and `in_dir`, the folder the installer writes too); the gate that refuses a satz older than `MIN_SATZ`, the oldest satz this build works with; `built_against` is the submodule's satz version, and `ahead_of_build` reads a satz past it as a patch or a minor ahead and refuses nothing | `SatzBinary`, `MIN_SATZ`, `Ahead` |
 | `src/satz/self_update.rs` | what `satz self-update --check-only` printed, read narrowly: the `Latest version:` line against the version of the satz asked, and the `Release:` line when there is one — an output without the line is an error quoting it; `unprompted_checks_allowed` reads `self_update_frequency` from the operator's `~/.config/satz/satz.toml` as satz reads it, a missing file or key being `always` and a file that does not parse an error | `SatzRelease`, `read_check`, `unprompted_checks_allowed` |
@@ -177,7 +178,7 @@ dialogs and folders from the view.
   started by `EstateHost` in `src/shell/mod.rs` with the `Arc<EstateSession>` and
   living as long as the estate is open: `Reload`, `RunCommand`, `RunNoticeCommand`,
   `CancelCommand`, `OpenInTerminal`, `Answer`, `AcceptDefaults`,
-  `WritePrerequisites`, `CommitEdit`, `AddPack`, `RemovePack`, `MergePresets`,
+  `WritePrerequisites`, `CommitEdit`, `AddPack`, `RemovePack`, `Entry` (`EntryOp`: `Add`, `Set`, `Remove`), `MergePresets`,
   `ReviewPack`, `PlacePrivate`, `CloseReview`, `Packs`, `NewPack`, `PackSources`,
   `CheckSignIn`, `ReadNeeded`, `InitRepository`, `Export`, `Close`,
   `Switch`.
@@ -461,7 +462,8 @@ written, a project added, a notice's `satz adopt`, a pack placed in the library.
 estate does it through its own `satz mcp`, outside this window and outside this lock, and
 the estate is re-read when the window comes back to the front.
 
-The document layer writes values and params, and nothing else: no `use` line. A pack
+The document layer writes values and params, and nothing else: no `use` line, and no
+list with an `entries` statement, which satz's entry tools write. A pack
 the estate does not use shows the line satz names for it in the Packs view, for the
 estate's author to write ([ADR
 0038](adr/0038-the-app-writes-no-use-line-and-shows-the-one-satz-names.md)).
@@ -508,8 +510,11 @@ What a check that passed reported reaches the drawer too: after a write lands �
 value edit, an answer, a pack switched — `Committed.summary.findings` reaches the drawer
 at their lines, so a warning satz raised is visible beside the change that raised it.
 
-A delegated write is satz's own writer on the real file: an answer or a `oneof` choice
-is `satz_interview`, a pack switched on is `satz_add_preset` — its gate bound true, an
+A delegated write is satz's own writer on the real file: an entry of a list with an
+`entries` statement added, changed or removed is `satz_add_entry`, `satz_set_entry` or
+`satz_remove_entry` — the only writers of such a list, so the window never splices one
+([ADR 0040](adr/0040-a-value-is-edited-over-its-grammar-node-and-a-list-with-entries-through-satz.md));
+an answer or a `oneof` choice is `satz_interview`, a pack switched on is `satz_add_preset` — its gate bound true, an
 option's siblings false, its line uncommented or written where the pack graph places
 it, the map's as much as any other — and a pack switched off is `satz_remove_preset`,
 which binds the gate false and leaves the line; `satz_update_prerequisites

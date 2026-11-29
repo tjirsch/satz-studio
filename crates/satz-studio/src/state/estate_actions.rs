@@ -28,9 +28,10 @@ use satz_studio_core::git::{self, WorkTree};
 use satz_studio_core::model::EstateModel;
 use satz_studio_core::satz::project;
 use satz_studio_core::satz::reports::{
-    AddEntryArgs, AddPackArgs, EntryAdded, FindingSeverity, InterviewArgs, InterviewReport,
-    MergeReport, NoticeRow, PackChange, PackReview, PacksReport, PrerequisitesReport,
-    PrerequisitesResult, QuestionsReport, RemovePackArgs, UpdateAction,
+    AddEntryArgs, AddPackArgs, EntryAdded, EntryRemoved, EntrySet, FindingSeverity, InterviewArgs,
+    InterviewReport, MergeReport, NoticeRow, PackChange, PackReview, PacksReport,
+    PrerequisitesReport, PrerequisitesResult, QuestionsReport, RemoveEntryArgs, RemovePackArgs,
+    SetEntryArgs, UpdateAction,
 };
 use satz_studio_core::satz::review::{self, PlaceError, Placed};
 use satz_studio_core::satz::workload::{self, NewSource, Which};
@@ -87,9 +88,9 @@ pub enum EstateAction {
     AddPack(AddPackArgs),
     /// `satz_remove_preset`: the pack's gate bound false, its line left as it is
     RemovePack(RemovePackArgs),
-    /// `satz_add_entry`: one entry added to a list a pack declares, by satz's own writer —
-    /// a delegation, a delegated resource, a subnet
-    AddEntry(AddEntryArgs),
+    /// one entry of a list a pack declares with `entries` — a delegation, a delegated
+    /// resource, a subnet — added, changed or removed by satz's own writer (ADR 0040)
+    Entry(EntryOp),
     /// `satz_merge_presets`: the line for a pack the library gained
     MergePresets,
     /// `satz --config <dir> review-preset <pack> [--against <estate>]`: the pack judged
@@ -133,6 +134,18 @@ pub enum EstateAction {
     /// leave it to open another: the Start screen again, with the Open door showing, so
     /// the estates it has found are the first thing there
     Switch,
+}
+
+/// What a list's table asks of satz's entry writers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EntryOp {
+    /// `satz_add_entry`
+    Add(AddEntryArgs),
+    /// `satz_set_entry`: the fields that changed, the ones unset, and a new key once the
+    /// operator unlocked it
+    Set(SetEntryArgs),
+    /// `satz_remove_entry`
+    Remove(RemoveEntryArgs),
 }
 
 /// What the Packs view asks of the pack sources. Each writes `config.toml` through satz,
@@ -231,7 +244,7 @@ pub async fn estate_coroutine(
             EstateAction::RemovePack(args) => {
                 switch_pack(&session, app, "satz_remove_preset", &args).await
             }
-            EstateAction::AddEntry(args) => add_entry(&session, app, &args).await,
+            EstateAction::Entry(op) => write_entry(&session, app, op).await,
             EstateAction::MergePresets => {
                 {
                     let _lock = session.write_lock().await;
@@ -367,6 +380,8 @@ struct Carried {
     /// write could not start — in the drawer beside what the reload's check says of the
     /// file it left as it was
     refused: Option<Diagnostic>,
+    /// the write is on disk and its check passed
+    landed: bool,
 }
 
 impl Carried {
@@ -374,6 +389,7 @@ impl Carried {
         Carried {
             checked,
             refused: None,
+            landed: false,
         }
     }
 }
@@ -434,8 +450,8 @@ where
             let text = e.to_string();
             toast_finding(app, ToastKind::Error, text.clone());
             Carried {
-                checked: Vec::new(),
                 refused: Some(Diagnostic::error(text, source)),
+                ..Carried::default()
             }
         }
         Ok(Delegated::Landed { outcome, committed }) => {
@@ -443,15 +459,18 @@ where
                 Ok(text) => toast(app, ToastKind::Info, text),
                 Err(e) => toast(app, ToastKind::Error, e),
             }
-            Carried::checked(carried_findings(&committed))
+            Carried {
+                landed: true,
+                ..Carried::checked(carried_findings(&committed))
+            }
         }
         Ok(Delegated::RolledBack { error, .. }) => Carried::checked(rolled_back(app, error)),
         Ok(Delegated::NotLanded(not_landed)) => {
             let text = not_landed.message(&name);
             toast_finding(app, ToastKind::Error, text.clone());
             Carried {
-                checked: Vec::new(),
                 refused: Some(Diagnostic::error(text, source)),
+                ..Carried::default()
             }
         }
     }
@@ -528,31 +547,57 @@ async fn switch_pack<A: serde::Serialize>(
     reload_with(session, app, carried).await;
 }
 
-/// One entry added to a list a pack declares, by satz's own writer: `satz_add_entry` on
-/// the real file, under the delegated-write discipline. satz checks the entry against the
-/// declaration, writes it into the params, transpiles the estate and restores it when the
-/// transpile refuses; an entry satz refuses wrote nothing and names why.
-async fn add_entry(session: &Arc<EstateSession>, app: Store<AppStore>, args: &AddEntryArgs) {
-    const TOOL: &str = "satz_add_entry";
-    let Some(args) = serde_json::to_value(args)
-        .ok()
-        .and_then(|v| v.as_object().cloned())
-    else {
-        toast(
-            app,
-            ToastKind::Error,
-            format!("{TOOL}: the arguments did not serialize to an object"),
-        );
+/// One entry of a list a pack declares added, changed or removed by satz's own writer —
+/// `satz_add_entry`, `satz_set_entry` or `satz_remove_entry` on the real file, under the
+/// delegated-write discipline. satz checks the entry against the declaration, writes it
+/// into the params, transpiles the estate and restores it when the transpile refuses; an
+/// entry satz refuses wrote nothing and names why. What satz said is
+/// `EstateStore::entry_change`, which the form that asked reads: it closes on a write and
+/// shows a refusal as satz said it.
+async fn write_entry(session: &Arc<EstateSession>, app: Store<AppStore>, op: EntryOp) {
+    let (tool, args) = match &op {
+        EntryOp::Add(a) => ("satz_add_entry", serde_json::to_value(a)),
+        EntryOp::Set(a) => ("satz_set_entry", serde_json::to_value(a)),
+        EntryOp::Remove(a) => ("satz_remove_entry", serde_json::to_value(a)),
+    };
+    let Some(args) = args.ok().and_then(|v| v.as_object().cloned()) else {
+        let said = format!("{tool}: the arguments did not serialize to an object");
+        toast(app, ToastKind::Error, said.clone());
+        app.estate().entry_change().set(Some(Err(said)));
         return;
     };
-    let carried = delegated_write(session, app, TOOL, args, |outcome| {
-        let added = outcome
-            .typed::<EntryAdded>(TOOL)
-            .map_err(|e| format!("{TOOL}: {e}"))?;
-        Ok(format!("{} added to {}", added.key, added.list))
+    let carried = delegated_write(session, app, tool, args, |outcome| {
+        match &op {
+            EntryOp::Add(_) => outcome
+                .typed::<EntryAdded>(tool)
+                .map(|a| format!("{} added to {}", a.key, a.list)),
+            EntryOp::Set(_) => outcome
+                .typed::<EntrySet>(tool)
+                .map(|s| match &s.previous_key {
+                    Some(was) => format!("{was} of {} is now {}", s.list, s.key),
+                    None => format!("{} of {} changed", s.key, s.list),
+                }),
+            EntryOp::Remove(_) => outcome
+                .typed::<EntryRemoved>(tool)
+                .map(|r| format!("{} removed from {}", r.key, r.list)),
+        }
+        .map_err(|e| format!("{tool}: {e}"))
     })
     .await;
+    app.estate().entry_change().set(Some(entry_said(&carried)));
     reload_with(session, app, carried).await;
+}
+
+/// What a form that asked for an entry write is told: `Ok` once the write is on disk;
+/// satz's refusal as it said it; a check that refused the file and put it back.
+fn entry_said(carried: &Carried) -> Result<(), String> {
+    if carried.landed {
+        return Ok(());
+    }
+    Err(match &carried.refused {
+        Some(d) => d.message.clone(),
+        None => "not written — satz refused the estate with the change, and it is back as it was; the drawer says why".to_string(),
+    })
 }
 
 /// What the toast says after a switch landed: the packs it switched, or what satz left
@@ -1808,12 +1853,16 @@ async fn reload_with(session: &Arc<EstateSession>, app: Store<AppStore>, carried
             .scope(&main)
             .map_err(|e| Box::new(Diagnostic::from_pipeline_error(&dir.dir, &e)))?;
         let registry = ResourceRegistry::load_all(&dir.schema_dir());
-        Ok::<_, Box<Diagnostic>>((cst, env, registry))
+        let contributions = dir
+            .contributions(&main)
+            .map_err(|e| Box::new(Diagnostic::from_pipeline_error(&dir.dir, &e)))?;
+        Ok::<_, Box<Diagnostic>>((cst, env, registry, contributions))
     })
     .await;
 
     let built = match parsed {
-        Ok(Ok((cst, env, registry))) => {
+        Ok(Ok((cst, env, registry, contributions))) => {
+            estate.contributions().set(contributions);
             // What takes a notice off the window: the estate binds its param, whether
             // the operator pressed "I ran it" or the command the notice names bound it
             // itself. satz's own rule judges it, over the params of this reload.
@@ -1993,6 +2042,7 @@ mod tests {
     #[test]
     fn a_delegated_writes_outcome_is_its_refusal_the_checks_or_that_it_landed() {
         let refused = Carried {
+            landed: false,
             checked: Vec::new(),
             refused: Some(Diagnostic::error(
                 "2 candidates — satz refused and had changed new.satz; the file is back as it was",

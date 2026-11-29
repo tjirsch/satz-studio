@@ -101,7 +101,9 @@ pub enum SourceValue {
         resolved: Option<serde_json::Value>,
     },
     List(Vec<SourceValue>),
-    Obj,
+    /// `{ key = value … }`: each entry's key as written, its quotes taken off, and its
+    /// value, in the file's order
+    Obj(Vec<(String, SourceValue)>),
     /// `p = none` in `params { }`: the param is declared and the file gives it no value
     /// (satz ADR 0106). An estate's `none` binds nothing — the question stays open and a
     /// value must be provided. It stands nowhere else: read anywhere else, `none` is a

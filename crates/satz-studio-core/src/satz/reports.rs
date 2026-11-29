@@ -735,6 +735,59 @@ pub struct EntryAdded {
     pub entries: usize,
 }
 
+/// The arguments of `satz_set_entry`, as the app sends them: the list; the key field
+/// naming the entry and the fields given a new value, each as text; and the fields taken
+/// out of the entry, which then take the declaration's default; and the entry's new key,
+/// sent only after the operator unlocked the key (ADR 0040).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SetEntryArgs {
+    pub list: String,
+    pub fields: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unset: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rename: Option<String>,
+}
+
+/// What `satz_set_entry` returns.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EntrySet {
+    pub estate: String,
+    pub list: String,
+    /// the value of the entry's key field, after the change
+    pub key: String,
+    /// the key the entry had, when a rename changed it
+    pub previous_key: Option<String>,
+    /// the fields given a value, in the declaration's order
+    pub set: Vec<String>,
+    /// the fields taken out of the entry, in the declaration's order
+    pub unset: Vec<String>,
+    /// the entry as it stands in the file
+    pub entry: String,
+    /// how many entries the list holds now, contributions included
+    pub entries: usize,
+}
+
+/// The arguments of `satz_remove_entry`: the list, and the value of the entry's key field.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RemoveEntryArgs {
+    pub list: String,
+    pub key: String,
+}
+
+/// What `satz_remove_entry` returns.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EntryRemoved {
+    pub estate: String,
+    pub list: String,
+    /// the value of the removed entry's key field
+    pub key: String,
+    /// the entry as it stood in the file
+    pub entry: String,
+    /// how many entries the list holds now, contributions included
+    pub entries: usize,
+}
+
 impl PacksReport {
     /// Whether the estate holds a preset library: an organization's estate, and any
     /// estate with one in its `presets_dir`. The compliance catalogs are part of that
@@ -1242,8 +1295,8 @@ pub struct RequestRow {
     pub line: usize,
 }
 
-/// How a field of an entry is typed in a form, as its default says: a yes or no, a list,
-/// or a text.
+/// How a field of an entry is typed in a form: a yes or no, a list, or a text
+/// (`entries::kind_of`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryField {
     Bool,
@@ -1252,15 +1305,6 @@ pub enum EntryField {
 }
 
 impl RequestRow {
-    /// The kind of a field, from the value satz says an entry without it takes.
-    pub fn field_kind(&self, field: &str) -> EntryField {
-        match self.defaults.get(field) {
-            Some(serde_json::Value::Bool(_)) => EntryField::Bool,
-            Some(serde_json::Value::Array(_)) => EntryField::List,
-            _ => EntryField::Text,
-        }
-    }
-
     /// A field's default as satz's `add-entry` takes a value: a list joined by commas.
     pub fn default_text(&self, field: &str) -> Option<String> {
         match self.defaults.get(field)? {
@@ -1274,18 +1318,6 @@ impl RequestRow {
             serde_json::Value::String(s) => Some(s.clone()),
             other => Some(other.to_string()),
         }
-    }
-
-    /// The key of every entry the list holds, in satz's order.
-    pub fn keys(&self) -> Vec<String> {
-        self.rows
-            .iter()
-            .filter_map(|r| {
-                r.get(&self.key)
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-            })
-            .collect()
     }
 
     /// The fields in satz's order, each with the pattern its value matches as satz's
