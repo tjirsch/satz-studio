@@ -5,10 +5,10 @@
 The current minor version receives security updates. Older ones do not: everyone
 is on the current version, and a fix ships as a release.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.29.x  | :white_check_mark: |
-| < 0.29  | :x:                |
+| Version             | Supported          |
+| ------------------- | ------------------ |
+| the latest release  | :white_check_mark: |
+| every older release | :x:                |
 
 ## What the app holds
 

@@ -8,6 +8,7 @@
 //! Every primary destination is a step; Agent and Settings are none.
 
 use dioxus::prelude::*;
+use dioxus_primitives::ContentAlign;
 
 use dioxus_icons::lucide::{ArrowLeft, ArrowRight};
 
@@ -77,7 +78,7 @@ pub fn PathBar() -> Element {
     rsx! {
         div { class: "path-bar", role: "toolbar", "aria-label": "Path",
             if let Some(previous) = previous {
-                Tip { text: purpose(previous),
+                Tip { text: purpose(previous), align: ContentAlign::Start,
                     Button {
                         variant: ButtonVariant::Ghost,
                         onclick: move |_| app.nav().set(previous),
@@ -87,7 +88,7 @@ pub fn PathBar() -> Element {
                 }
             }
             if let Some(next) = next {
-                Tip { text: purpose(next),
+                Tip { text: purpose(next), align: ContentAlign::End,
                     Button {
                         onclick: move |_| app.nav().set(next),
                         "{next.label()}"

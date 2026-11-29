@@ -13,6 +13,7 @@ use dioxus_icons::lucide::{
     Boxes, CircleQuestionMark, Code, FileText, MessageCircleQuestionMark, SlidersHorizontal,
     TextAlignStart,
 };
+use dioxus_primitives::ContentAlign;
 use satz_studio_core::cst::{Cst, TypedValue};
 use satz_studio_core::edit::Edit;
 use satz_studio_core::entries::{Contributed, EntryList, commented_items};
@@ -333,11 +334,12 @@ fn ParamRowView(
                         TooltipTrigger {
                             CircleQuestionMark { size: 20, class: "param-row__help" }
                         }
-                        TooltipContent { class: "tip__content", "{why}" }
+                        TooltipContent { class: "tip__content", align: ContentAlign::End, "{why}" }
                     }
                 }
                 if entries.is_none() {
                 Tip { text: String::from(if in_source { "Back to the typed field: edit the value itself, satz writes its quotes." } else { "Edit the Satz source: the value as the estate file writes it — a string with its quotes, a reference to a param, a named read." }),
+                    align: ContentAlign::End,
                     Button {
                         variant: if in_source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                         size: ButtonSize::Icon,
@@ -352,6 +354,7 @@ fn ParamRowView(
                 }
                 }
                 Tip { text: String::from(if show_raw() { "Hide the line of the estate file." } else { "Show the line of the estate file this value stands on, as written." }),
+                    align: ContentAlign::End,
                     Button {
                         variant: if show_raw() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                         size: ButtonSize::Icon,
