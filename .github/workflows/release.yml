@@ -8,6 +8,16 @@ name: release
 # before anything is built. `cargo release` writes both, so they agree by
 # construction (docs/adr/0017-a-release-is-cargo-release-on-main.md).
 #
+# The bundles wait for the checks. `version` refuses the wrong tag; `checks` is ci.yml
+# and `names` is names-gate.yml, each called as a reusable workflow on the tagged tree;
+# `bundle` needs all three, so nothing is built or attached from a tree a check
+# failed on. Calling the workflows, rather than repeating their commands here or
+# waiting for their own run on the tag, keeps one definition of the checks and makes
+# the wait a plain `needs`: two workflows triggered by one tag run side by side and
+# cannot depend on each other. ci.yml's `report` job asks for `issues: write` (it
+# runs on a schedule only), so `checks` grants it; the bundle jobs alone get
+# `contents: write`, for the release they attach to.
+#
 # Signing and notarization are NOT done. The macOS bundles are unsigned and not
 # notarized: Gatekeeper refuses the first launch of the app with "Apple could not
 # verify “SatzStudio” is free of malware that may harm your Mac" — the way past it
@@ -52,10 +62,39 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: the tag is the workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          [ "$GITHUB_REF_NAME" = "v$version" ] || {
+            echo "tag $GITHUB_REF_NAME is not v$version, the workspace version — every bundle is named after the version, so the two have to agree" >&2
+            exit 1
+          }
+
+  checks:
+    needs: version
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci.yml
+
+  names:
+    needs: version
+    uses: ./.github/workflows/names-gate.yml
+
   bundle:
+    needs: [version, checks, names]
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -74,16 +113,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: the tag is the workspace version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
-          [ "$GITHUB_REF_NAME" = "v$version" ] || {
-            echo "tag $GITHUB_REF_NAME is not v$version, the workspace version — every bundle is named after the version, so the two have to agree" >&2
-            exit 1
-          }
       - name: system libraries the desktop crate links (the set of ci.yml), and what the AppImage build needs
         if: runner.os == 'Linux'
         run: |

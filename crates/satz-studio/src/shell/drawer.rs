@@ -10,10 +10,13 @@ use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::item::{
     Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
 };
-use crate::state::{AppStore, AppStoreStoreExt, DiagnosticSelection, EstateStoreStoreExt, View};
+use crate::state::{
+    AppStore, AppStoreStoreExt, DiagnosticSelection, EstateStoreStoreExt, View, messages_now,
+};
 
 /// The bottom drawer, Messages: the open estate's messages, those of the pack the
-/// palette's pack review judged, and the errors the window reported (ADR 0036), grouped by
+/// palette's pack review judged, and the errors and warnings the window reported (ADR
+/// 0036) — the list of [`crate::state::listed_messages`], which the top bar counts — grouped by
 /// severity, each with its `file:line`, its source, and — for one of satz's messages — a
 /// badge naming the check that raised it; clicking one sets [`DiagnosticSelection`], shows
 /// its full text when it has more than one line, and opens the destination where its line
@@ -23,13 +26,14 @@ pub fn DiagnosticsDrawer() -> Element {
     let app = use_context::<Store<AppStore>>();
     let selection = use_context::<DiagnosticSelection>();
     let open = app.drawer_open().cloned();
-    let review = app.estate().review().cloned();
-    let reviewed = review.as_ref().map(|r| r.pack().to_path_buf());
-    let mut diagnostics = app.estate().diagnostics().cloned();
-    diagnostics.extend(review.map(|r| r.diagnostics()).unwrap_or_default());
-    let window_errors = app.errors().cloned();
-    let reported = reported(&diagnostics, &window_errors);
-    diagnostics.extend(reported);
+    let reviewed = app
+        .estate()
+        .review()
+        .read()
+        .as_ref()
+        .map(|r| r.pack().to_path_buf());
+    let diagnostics = messages_now(app);
+    let window_messages = !app.messages().read().is_empty();
     let base = app.open().read().as_ref().map(|o| o.dir.clone());
     let main = app.open().read().as_ref().map(|o| o.main.clone());
     let count = |s: Severity| diagnostics.iter().filter(|d| d.severity == s).count();
@@ -67,14 +71,14 @@ pub fn DiagnosticsDrawer() -> Element {
                     if diagnostics.is_empty() {
                         p { class: "drawer__empty", "No messages." }
                     }
-                    if !window_errors.is_empty() {
+                    if window_messages {
                         div { class: "drawer__actions",
                             Button {
                                 variant: ButtonVariant::Ghost,
                                 size: ButtonSize::Xs,
-                                onclick: move |_| app.errors().write().clear(),
+                                onclick: move |_| app.messages().write().clear(),
                                 X { size: 14 }
-                                "Clear the window's errors"
+                                "Clear the window's messages"
                             }
                         }
                     }
@@ -146,18 +150,6 @@ pub fn DiagnosticsDrawer() -> Element {
     }
 }
 
-/// The window's errors the drawer lists, newest first: each one no message of the estate
-/// or the review already carries — a write satz refused is both a message and the
-/// window's error, with one text.
-pub fn reported(findings: &[Diagnostic], errors: &[Diagnostic]) -> Vec<Diagnostic> {
-    errors
-        .iter()
-        .rev()
-        .filter(|e| !findings.iter().any(|f| f.message == e.message))
-        .cloned()
-        .collect()
-}
-
 /// Where a click on a message takes the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Go {
@@ -214,41 +206,6 @@ fn location(d: &Diagnostic, base: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The window's errors stand newest first, and one whose text a message already
-    /// carries is not listed twice.
-    #[test]
-    fn the_windows_errors_are_listed_newest_first_and_once() {
-        let refused = Diagnostic::error(
-            "satz refused the answer",
-            DiagSource::Tool("satz_interview".into()),
-        );
-        let mut errors = Vec::new();
-        for text in [
-            "settings not saved: disk full",
-            "satz refused the answer",
-            "no pack source",
-        ] {
-            crate::state::keep_error(&mut errors, text.to_string());
-        }
-        let listed: Vec<String> = reported(&[refused], &errors)
-            .into_iter()
-            .map(|d| d.message)
-            .collect();
-        assert_eq!(listed, ["no pack source", "settings not saved: disk full"]);
-        assert!(errors.iter().all(|e| e.source == DiagSource::Window));
-    }
-
-    /// The window keeps its newest errors and lets the oldest go.
-    #[test]
-    fn the_window_keeps_its_newest_errors() {
-        let mut errors = Vec::new();
-        for n in 0..crate::state::ERRORS_KEPT + 3 {
-            crate::state::keep_error(&mut errors, format!("error {n}"));
-        }
-        assert_eq!(errors.len(), crate::state::ERRORS_KEPT);
-        assert_eq!(errors[0].message, "error 3");
-    }
 
     #[test]
     fn a_line_of_the_main_file_is_in_estate_and_one_of_the_reviewed_pack_in_the_review() {

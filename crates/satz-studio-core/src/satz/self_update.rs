@@ -53,6 +53,13 @@ pub fn read_check(stdout: &str, current: &semver::Version) -> Result<SatzRelease
     }
 }
 
+/// The home directory satz keeps its own config under, on every platform: the profile
+/// folder on Windows, where no `HOME` variable is set, and `HOME` elsewhere — as satz
+/// itself looks it up.
+pub fn home_dir() -> Option<PathBuf> {
+    dirs::home_dir()
+}
+
 /// `~/.config/satz/satz.toml` under `home`, where satz keeps `self_update_frequency`.
 pub fn satz_config_path(home: &Path) -> PathBuf {
     home.join(".config").join("satz").join("satz.toml")

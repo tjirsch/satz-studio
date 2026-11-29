@@ -104,6 +104,7 @@ pub fn update_by_installer(app: Store<AppStore>, satz: &Path) -> Option<Cancella
     update.command().set(Some(header(&dir)));
     update.log().clear();
     update.outcome().set(None);
+    update.installs().set(true);
     update.running().set(true);
     let cancel = token.clone();
     spawn(async move {

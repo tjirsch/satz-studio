@@ -13,7 +13,7 @@ use dioxus_primitives::ContentAlign;
 use dioxus_icons::lucide::{ArrowLeft, ArrowRight};
 
 use crate::components::button::{Button, ButtonVariant};
-use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, View};
+use crate::state::{AppStore, AppStoreStoreExt, View, estate_presets};
 use crate::widgets::Tip;
 
 /// The steps, in order: the primary destinations, as the sidebar lists them. An estate
@@ -67,12 +67,8 @@ pub fn PathBar() -> Element {
     if app.open().is_none() || !STEPS.contains(&at) {
         return rsx! {};
     }
-    let presets = app
-        .estate()
-        .model()
-        .read()
-        .as_deref()
-        .is_none_or(|m| m.packs.has_presets());
+    // an estate whose kind is not known has no Presets step
+    let presets = estate_presets(app).unwrap_or(false);
     let previous = previous_before(at, presets);
     let next = next_after(at, presets);
     rsx! {

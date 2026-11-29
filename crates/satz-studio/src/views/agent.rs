@@ -125,6 +125,17 @@ fn ClientCard(client: Client) -> Element {
                 }
                 Err(e) => {
                     let text = mcp_config::refusal(&e);
+                    // the card keeps satz's refusal; the toast counts it and Messages
+                    // keeps it (ADR 0036)
+                    toast(
+                        app,
+                        ToastKind::Error,
+                        format!(
+                            "satz mcp-config for {}: {}",
+                            client.label(),
+                            text.trim_end()
+                        ),
+                    );
                     said.set(Some(Said {
                         ok: false,
                         offer_force: mcp_config::force_would_answer(&text),

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
     CircleAlert, CircleCheck, CircleQuestionMark, FileText, FolderOpen, FunnelX, Inbox, Info,
-    ListChecks, Lock, NotepadText, Paperclip, ScrollText, Square, Terminal, TriangleAlert,
+    ListChecks, Lock, LogIn, NotepadText, Paperclip, ScrollText, Square, Terminal, TriangleAlert,
 };
 use satz_studio_core::satz::import::{ImportPlan, OnCollision};
 use satz_studio_core::satz::{
@@ -139,6 +139,9 @@ pub fn ImportEstate() -> Element {
     let log = app.import().log().cloned();
     let last = app.import().command().cloned();
     let outcome = app.import().outcome().cloned();
+    // the estate the last run made and the window did not open
+    let made = app.import().ready().cloned();
+    let opening = app.opening().read().is_some();
     let report = app.import().report().cloned();
 
     let dir = target().trim().to_string();
@@ -358,6 +361,22 @@ pub fn ImportEstate() -> Element {
                                 Badge { variant: if o.ok { BadgeVariant::Outline } else { BadgeVariant::Destructive },
                                     if o.ok { CircleCheck { size: 12 } } else { CircleAlert { size: 12 } }
                                     "{o.text}"
+                                }
+                            }
+                        }
+                        if let Some(made) = made {
+                            div { class: "import__actions",
+                                Button {
+                                    disabled: opening,
+                                    onclick: {
+                                        let made = made.clone();
+                                        move |_| handle.send(AppAction::OpenEstate {
+                                            config: made.config.clone(),
+                                            estate: made.estate.clone(),
+                                        })
+                                    },
+                                    LogIn { size: 16 }
+                                    "Open {made.name()}"
                                 }
                             }
                         }

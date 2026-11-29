@@ -41,10 +41,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::SignIn;
 use super::View;
-use super::app_actions::close_estate;
+use super::app_actions::try_close_estate;
 use super::{
     AppStore, AppStoreStoreExt, CommandOutcome, Door, EstateStore, EstateStoreStoreExt, Exported,
-    PackReviewState, ToastKind, strip_ansi, toast, toast_finding,
+    PackReviewState, ToastKind, strip_ansi, toast, toast_message,
 };
 
 pub enum EstateAction {
@@ -340,11 +340,17 @@ pub async fn estate_coroutine(
                 });
             }
             EstateAction::InitRepository => running.started(init_repository(&session, app)),
-            EstateAction::Close => close_estate(app),
-            EstateAction::Switch => {
-                close_estate(app);
-                app.door().set(Door::Open);
+            // refused while a command runs: closing would kill it with no check and no
+            // restore, and Cancel is the way to stop it
+            EstateAction::Close => {
+                if let Err(why) = try_close_estate(app) {
+                    toast(app, ToastKind::Info, why);
+                }
             }
+            EstateAction::Switch => match try_close_estate(app) {
+                Ok(()) => app.door().set(Door::Open),
+                Err(why) => toast(app, ToastKind::Info, why),
+            },
         }
     }
 }
@@ -445,10 +451,14 @@ where
         DiagSource::Tool(n) | DiagSource::Command(n) => n.clone(),
         other => format!("{other:?}"),
     };
-    match edit::delegated_write(session, call).await {
+    // the estate is not closed while the write is in flight (`close_refusal`)
+    app.estate().writing().set(Some(name.clone()));
+    let written = edit::delegated_write(session, call).await;
+    app.estate().writing().set(None);
+    match written {
         Err(e) => {
             let text = e.to_string();
-            toast_finding(app, ToastKind::Error, text.clone());
+            toast_message(app, ToastKind::Error, text.clone());
             Carried {
                 refused: Some(Diagnostic::error(text, source)),
                 ..Carried::default()
@@ -467,7 +477,7 @@ where
         Ok(Delegated::RolledBack { error, .. }) => Carried::checked(rolled_back(app, error)),
         Ok(Delegated::NotLanded(not_landed)) => {
             let text = not_landed.message(&name);
-            toast_finding(app, ToastKind::Error, text.clone());
+            toast_message(app, ToastKind::Error, text.clone());
             Carried {
                 refused: Some(Diagnostic::error(text, source)),
                 ..Carried::default()
@@ -682,6 +692,22 @@ async fn write_prerequisites(session: &Arc<EstateSession>, app: Store<AppStore>)
 /// check. An edit the document layer refuses wrote nothing; a commit the check
 /// refuses leaves the file as it was and its messages in the drawer.
 async fn commit_edit(session: &Arc<EstateSession>, app: Store<AppStore>, edit: Edit) {
+    // the estate is not closed while the write is in flight (`close_refusal`)
+    app.estate().writing().set(Some("the edit".to_string()));
+    let carried = write_edit(session, app, edit).await;
+    app.estate().writing().set(None);
+    if let Some(carried) = carried {
+        reload_with(session, app, carried).await;
+    }
+}
+
+/// The write of [`commit_edit`], under the write lock: what the reload after it carries,
+/// or `None` for an edit that wrote nothing and changes nothing the views read.
+async fn write_edit(
+    session: &Arc<EstateSession>,
+    app: Store<AppStore>,
+    edit: Edit,
+) -> Option<Carried> {
     let carried = {
         let _lock = session.write_lock().await;
         let main = session.main.clone();
@@ -704,13 +730,11 @@ async fn commit_edit(session: &Arc<EstateSession>, app: Store<AppStore>, edit: E
                     ToastKind::Error,
                     format!("not written: {e}. It is read again: make the edit once more."),
                 );
-                drop(_lock);
-                reload_with(session, app, Carried::default()).await;
-                return;
+                return Some(Carried::default());
             }
             Ok(Err(e)) => {
                 toast(app, ToastKind::Error, format!("not written: {e}"));
-                return;
+                return None;
             }
             Err(e) => {
                 toast(
@@ -718,7 +742,7 @@ async fn commit_edit(session: &Arc<EstateSession>, app: Store<AppStore>, edit: E
                     ToastKind::Error,
                     format!("not written: the edit task failed: {e}"),
                 );
-                return;
+                return None;
             }
         };
         let checker = McpChecker {
@@ -737,7 +761,7 @@ async fn commit_edit(session: &Arc<EstateSession>, app: Store<AppStore>, edit: E
             Err(e) => rolled_back(app, e),
         }
     };
-    reload_with(session, app, Carried::checked(carried)).await;
+    Some(Carried::checked(carried))
 }
 
 /// The messages of a check that passed, to carry through the reload: a
@@ -781,7 +805,7 @@ fn rolled_back(app: Store<AppStore>, e: CommitError) -> Vec<Diagnostic> {
                 },
                 None => "not written — satz refused the file".to_string(),
             };
-            toast_finding(app, ToastKind::Error, text);
+            toast_message(app, ToastKind::Error, text);
             diags
         }
         CommitError::Rollback(Rollback::ChangedOnDisk) => {
@@ -1512,7 +1536,7 @@ async fn read_needed(session: &Arc<EstateSession>) -> Result<PrerequisitesReport
 /// One workload-pack operation, then the lists read again: the local one always, and the
 /// listed source's where one is chosen. A fetch, an update, a detach and a publish write
 /// `packs_dir`, so they hold the write lock; what satz refuses is a toast carrying satz's
-/// sentence — a publish's refusal is kept for its dialog instead. Only a fetch needs a
+/// sentence — a publish's refusal is kept for its dialog too. Only a fetch needs a
 /// listed source; an update and a detach go by each pack's recorded one. Returns whether
 /// a pack file was written, which is when the estate is read again.
 async fn workload_packs(session: &Arc<EstateSession>, app: Store<AppStore>, op: PackOp) -> bool {
@@ -1655,8 +1679,13 @@ async fn workload_packs(session: &Arc<EstateSession>, app: Store<AppStore>, op: 
                     toast(app, ToastKind::Info, workload::published_text(&published));
                     estate.pack_publish().set(Some(Ok(published)));
                 }
-                // the dialog stays open and shows it
-                Err(e) => estate.pack_publish().set(Some(Err(project::said(&e)))),
+                // the dialog stays open and shows it; the toast counts it and Messages
+                // keeps it
+                Err(e) => {
+                    let said = project::said(&e);
+                    toast(app, ToastKind::Error, format!("publish-pack: {said}"));
+                    estate.pack_publish().set(Some(Err(said)));
+                }
             }
         }
     }
@@ -1758,7 +1787,8 @@ async fn read_sources(session: &Arc<EstateSession>, app: Store<AppStore>) {
 }
 
 /// What satz said to a `pack-source add` or `remove`: its first line as a toast when it
-/// wrote `config.toml`, its refusal as it said it, kept for the view.
+/// wrote `config.toml`; its refusal as it said it, kept for the view, counted in a toast
+/// and kept in Messages.
 fn source_changed(app: Store<AppStore>, name: &str, said: Result<String, SatzError>) {
     match said {
         Ok(stdout) => {
@@ -1767,10 +1797,11 @@ fn source_changed(app: Store<AppStore>, name: &str, said: Result<String, SatzErr
             }
             app.estate().source_change().set(Some(Ok(name.to_string())));
         }
-        Err(e) => app
-            .estate()
-            .source_change()
-            .set(Some(Err(project::said(&e)))),
+        Err(e) => {
+            let said = project::said(&e);
+            toast(app, ToastKind::Error, format!("pack-source {name}: {said}"));
+            app.estate().source_change().set(Some(Err(said)));
+        }
     }
 }
 
@@ -1960,8 +1991,8 @@ async fn reload_with(session: &Arc<EstateSession>, app: Store<AppStore>, carried
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         for d in &diagnostics {
             match d.severity {
-                Severity::Error => toast_finding(app, ToastKind::Error, d.message.clone()),
-                Severity::Warning => toast_finding(app, ToastKind::Warning, d.message.clone()),
+                Severity::Error => toast_message(app, ToastKind::Error, d.message.clone()),
+                Severity::Warning => toast_message(app, ToastKind::Warning, d.message.clone()),
                 Severity::Info => {}
             }
         }

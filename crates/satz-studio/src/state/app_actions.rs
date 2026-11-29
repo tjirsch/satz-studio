@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use satz_studio_core::estate::EstateDir;
 use satz_studio_core::github;
 use satz_studio_core::satz::import::{ImportPlan, satz_files, written_since};
-use satz_studio_core::satz::self_update::{read_check, unprompted_checks_allowed};
+use satz_studio_core::satz::self_update::{home_dir, read_check, unprompted_checks_allowed};
 use satz_studio_core::satz::{
     CliLine, EstateSession, ImportOptions, ImportReport, InitOptions, SatzBinary, SatzCli,
     SatzError,
@@ -19,9 +19,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::install;
 use super::{
-    AppStore, AppStoreStoreExt, CommandOutcome, CreateStoreStoreExt, EstateFile, EstateStore,
-    EstateSummary, ImportStoreStoreExt, OpenEstate, SatzStatus, StudioLookStoreStoreExt, ToastKind,
-    UpdateStoreStoreExt, View, quote, satz_release_sentence, strip_ansi, toast,
+    AppStore, AppStoreStoreExt, CommandOutcome, CreateStoreStoreExt, Door, EstateFile, EstateStore,
+    EstateSummary, ImportStoreStoreExt, OpenEstate, ReadyEstate, SatzStatus,
+    StudioLookStoreStoreExt, ToastKind, UpdateStoreStoreExt, View, close_refusal_now, quote,
+    satz_release_sentence, strip_ansi, toast,
 };
 
 pub enum AppAction {
@@ -95,8 +96,18 @@ pub async fn app_coroutine(mut rx: UnboundedReceiver<AppAction>, app: Store<AppS
         match action {
             AppAction::LocateSatz => locate(app).await,
             AppAction::Discover(root) => discover(app, root).await,
-            AppAction::OpenEstate { config, estate } => open_estate(app, config, estate).await,
-            AppAction::CloseEstate => close_estate(app),
+            AppAction::OpenEstate { config, estate } => {
+                match open_estate(app, config, estate).await {
+                    Ok(()) => {}
+                    Err(NotOpened::Refused(why)) => toast(app, ToastKind::Info, why),
+                    Err(NotOpened::Failed(why)) => toast(app, ToastKind::Error, why),
+                }
+            }
+            AppAction::CloseEstate => {
+                if let Err(why) = try_close_estate(app) {
+                    toast(app, ToastKind::Info, why);
+                }
+            }
             AppAction::CreateEstate { dir, options } => {
                 creating = create_estate(app, dir, options);
             }
@@ -163,7 +174,16 @@ pub async fn app_coroutine(mut rx: UnboundedReceiver<AppAction>, app: Store<AppS
 /// read, not an error to interrupt with.
 ///
 /// The operator's `self_update_frequency` is theirs; this writes no satz configuration.
+///
+/// An install is refused while an estate is open ([`update_refused`]): the open session
+/// keeps the `satz mcp` child of the binary it started on, and every CLI call after the
+/// update would run the new one.
 fn update_satz(app: Store<AppStore>, check_only: bool, asked: Asked) -> Option<CancellationToken> {
+    let open = app.open().read().as_ref().map(|o| o.name.clone());
+    if let Some(why) = update_refused(open.as_deref(), check_only) {
+        toast(app, ToastKind::Info, why);
+        return None;
+    }
     if app.update().running().cloned() {
         if asked == Asked::ByOperator {
             toast(app, ToastKind::Info, "satz self-update is already running");
@@ -211,6 +231,7 @@ fn update_satz(app: Store<AppStore>, check_only: bool, asked: Asked) -> Option<C
         .set(Some(format!("{} {}", path.display(), args.join(" "))));
     update.log().clear();
     update.outcome().set(None);
+    update.installs().set(!check_only);
     update.running().set(true);
     spawn(async move {
         let mut last_stderr = None;
@@ -292,6 +313,15 @@ fn update_satz(app: Store<AppStore>, check_only: bool, asked: Asked) -> Option<C
     Some(token)
 }
 
+/// Why satz is not updated now: an estate is open, and its session runs on the satz that
+/// would be replaced. A check installs nothing and is never refused.
+pub fn update_refused(open: Option<&str>, check_only: bool) -> Option<String> {
+    let open = open.filter(|_| !check_only)?;
+    Some(format!(
+        "Close {open} first: an update replaces the satz its session runs on."
+    ))
+}
+
 /// Who started a `satz self-update` run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asked {
@@ -312,7 +342,7 @@ enum Asked {
 fn look_at_launch(app: Store<AppStore>) -> Option<CancellationToken> {
     look_for_studio_update(app);
     app.satz().read().updatable()?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = home_dir();
     match unprompted_checks_allowed(home.as_deref()) {
         Ok(true) => update_satz(app, true, Asked::AtLaunch),
         Ok(false) => {
@@ -330,16 +360,29 @@ fn look_at_launch(app: Store<AppStore>) -> Option<CancellationToken> {
     }
 }
 
+/// Close the open estate, unless a command is running in it: unmounting the estate host
+/// drops its coroutine and every task of it, which kills a running satz with no check
+/// and no restore. The refusal names the command ([`super::close_refusal`]); Cancel is
+/// the way to stop it. Every route that closes an estate — the top bar, the Start
+/// screen's row, an estate opened over another — comes through here.
+pub fn try_close_estate(app: Store<AppStore>) -> Result<(), String> {
+    if let Some(why) = close_refusal_now(app) {
+        return Err(why);
+    }
+    close_estate(app);
+    Ok(())
+}
+
 /// Drop the session: the estate host unmounts and its coroutine with it.
 /// Closing an estate is how estates are SWITCHED: the window has nowhere to stand
 /// without one, so it goes back to the Start screen with its doors, and the palette
-/// over it — which acts on the estate that is gone — closes with it. The window's errors
+/// over it — which acts on the estate that is gone — closes with it. The window's messages
 /// go too: they were about what the window did with what is closing, and an estate opened
 /// next — the same file after an edit among them — is read afresh (ADR 0036).
-pub fn close_estate(app: Store<AppStore>) {
+fn close_estate(app: Store<AppStore>) {
     app.open().set(None);
     app.estate().set(EstateStore::default());
-    app.errors().write().clear();
+    app.messages().write().clear();
     app.palette_open().set(false);
     app.nav().set(View::Start);
 }
@@ -477,18 +520,52 @@ fn estate_file(dir: &EstateDir, path: PathBuf) -> EstateFile {
     }
 }
 
-async fn open_estate(app: Store<AppStore>, config: PathBuf, estate: PathBuf) {
+/// Why an estate was not opened: the caller says it — as a toast, or in the outcome of
+/// the run that made the estate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotOpened {
+    /// not now: another estate is being opened, or a command runs in the open one
+    Refused(String),
+    /// satz is not there, the config does not read, or the session did not start
+    Failed(String),
+}
+
+impl NotOpened {
+    pub fn text(&self) -> &str {
+        match self {
+            NotOpened::Refused(why) | NotOpened::Failed(why) => why,
+        }
+    }
+}
+
+/// Open a session on `estate` and stand the window on it, in place of the estate that is
+/// open — which is closed first, and refuses that while a command runs in it
+/// ([`try_close_estate`]). Nothing is said here: the refusal is the caller's to show.
+async fn open_estate(
+    app: Store<AppStore>,
+    config: PathBuf,
+    estate: PathBuf,
+) -> Result<(), NotOpened> {
     let Some(bin) = app.satz().read().binary().cloned() else {
-        toast(
-            app,
-            ToastKind::Error,
-            "satz is not available — see the banner",
-        );
-        return;
+        return Err(NotOpened::Failed(
+            "satz is not available — see the banner".to_string(),
+        ));
     };
     if app.opening().read().is_some() {
-        toast(app, ToastKind::Info, "an estate is already being opened");
-        return;
+        return Err(NotOpened::Refused(
+            "an estate is already being opened".to_string(),
+        ));
+    }
+    // a session started now would run on the binary the update is replacing
+    if app.update().running().cloned() && app.update().installs().cloned() {
+        return Err(NotOpened::Refused(
+            "satz is being updated: open the estate once the update has ended".to_string(),
+        ));
+    }
+    // asked before the session is started, and again once it has: a command can start
+    // in the open estate while this one opens
+    if let Some(why) = close_refusal_now(app) {
+        return Err(NotOpened::Refused(why));
     }
     app.opening().set(Some(estate.clone()));
     let opened = match EstateDir::open(&config) {
@@ -497,9 +574,13 @@ async fn open_estate(app: Store<AppStore>, config: PathBuf, estate: PathBuf) {
             .map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),
     };
-    match opened {
+    let result = match opened {
         Ok(session) => {
-            close_estate(app);
+            if let Err(why) = try_close_estate(app) {
+                app.opening().set(None);
+                return Err(NotOpened::Refused(why));
+            }
+            let main = estate.clone();
             let name = estate
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -522,10 +603,125 @@ async fn open_estate(app: Store<AppStore>, config: PathBuf, estate: PathBuf) {
             // first thing to read, whichever door it came through.
             app.nav().set(View::Overview);
             toast(app, ToastKind::Info, format!("Opened {name} as {identity}"));
+            // the estate a door held ready is the one that is open now
+            let is_it = |ready: Option<ReadyEstate>| ready.is_some_and(|r| r.estate == main);
+            if is_it(app.create().ready().cloned()) {
+                app.create().ready().set(None);
+            }
+            if is_it(app.import().ready().cloned()) {
+                app.import().ready().set(None);
+            }
+            Ok(())
         }
-        Err(e) => toast(app, ToastKind::Error, format!("{}: {e}", estate.display())),
-    }
+        Err(e) => Err(NotOpened::Failed(format!("{}: {e}", estate.display()))),
+    };
     app.opening().set(None);
+    result
+}
+
+/// What becomes of an estate a Create or an Import run made, once the run has ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arrival {
+    /// no estate is open: the new one is opened
+    Open,
+    /// the estate the run wrote is the one that is open: it stays, and is read again
+    IsOpen,
+    /// another estate is open, named: it stays open, and the door holds the new one ready
+    Ready(String),
+}
+
+/// Whether the estate a run made is opened. A run takes its time and the window does not
+/// wait for it, so another estate can be open when it ends — and that one is never
+/// replaced by a run that finished in the background.
+pub fn arrival(open: Option<(&Path, &str)>, made: &Path) -> Arrival {
+    match open {
+        None => Arrival::Open,
+        Some((main, _)) if main == made => Arrival::IsOpen,
+        Some((_, name)) => Arrival::Ready(name.to_string()),
+    }
+}
+
+/// How the estate a run made reached the window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arrived {
+    Opened,
+    IsOpen,
+    /// another estate, named, stays open
+    Ready(String),
+    /// opening it was refused or failed, with the reason
+    NotOpened(String),
+}
+
+/// The outcome of a Create or Import run that made the estate `name`: `verb` is
+/// "created" or "imported". It says what happened to the estate after satz wrote it —
+/// an estate that was made and did not open is a failed outcome, with the reason.
+pub fn arrival_outcome(verb: &str, name: &str, arrived: &Arrived) -> CommandOutcome {
+    match arrived {
+        Arrived::Opened => CommandOutcome {
+            ok: true,
+            text: format!("{verb} {name}"),
+        },
+        Arrived::IsOpen => CommandOutcome {
+            ok: true,
+            text: format!(
+                "{verb} {name} — it is the open estate; reload it to read what satz wrote"
+            ),
+        },
+        Arrived::Ready(open) => CommandOutcome {
+            ok: true,
+            text: format!("{verb} {name} — it is ready to open; {open} stays open"),
+        },
+        Arrived::NotOpened(why) => CommandOutcome {
+            ok: false,
+            text: format!("{verb} {name}, and it was not opened: {why}"),
+        },
+    }
+}
+
+/// The estate a run of `door` made, brought to the window ([`arrival`]): opened when no
+/// estate is open, held ready in the door's store otherwise — and when opening it was
+/// refused or failed, so the door's button can open it later. Returns what the outcome
+/// says ([`arrival_outcome`]).
+async fn arrive(app: Store<AppStore>, door: Door, config: PathBuf, estate: PathBuf) -> Arrived {
+    let hold = move |held: ReadyEstate| match door {
+        Door::Import => app.import().ready().set(Some(held)),
+        Door::Create | Door::Open => app.create().ready().set(Some(held)),
+    };
+    let held = ReadyEstate {
+        config: config.clone(),
+        estate: estate.clone(),
+    };
+    let open = app
+        .open()
+        .read()
+        .as_ref()
+        .map(|o| (o.main.clone(), o.name.clone()));
+    match arrival(
+        open.as_ref().map(|(m, n)| (m.as_path(), n.as_str())),
+        &estate,
+    ) {
+        Arrival::Open => match open_estate(app, config, estate).await {
+            Ok(()) => Arrived::Opened,
+            Err(e) => {
+                hold(held);
+                Arrived::NotOpened(e.text().to_string())
+            }
+        },
+        Arrival::IsOpen => Arrived::IsOpen,
+        Arrival::Ready(open) => {
+            let name = held.name();
+            hold(held);
+            toast(
+                app,
+                ToastKind::Info,
+                format!(
+                    "{name} is ready. {open} stays open: close it, and the {} door opens {name}.",
+                    door.label()
+                ),
+            );
+            Arrived::Ready(open)
+        }
+    }
 }
 
 /// A run IN a directory as it reads on a command line: the directory it runs in, then
@@ -587,6 +783,7 @@ fn create_estate(
     create.command().set(Some(run_line(&dir, &args)));
     create.log().clear();
     create.outcome().set(None);
+    create.ready().set(None);
     create.running().set(true);
     spawn(async move {
         let mut stderr = Vec::new();
@@ -671,18 +868,21 @@ async fn created(app: Store<AppStore>, dir: &Path) -> CommandOutcome {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            open_estate(app, estate_dir.config_path.clone(), estate.clone()).await;
+            let arrived = arrive(
+                app,
+                Door::Create,
+                estate_dir.config_path.clone(),
+                estate.clone(),
+            )
+            .await;
             // A created estate is a skeleton: every question of its own is open and it
             // owes them all, so it lands on Decisions rather than on an Overview that
             // would only say so. The sidebar keeps one order for every estate — where the
             // window LANDS is what the door decides, not what the sidebar reads.
-            if app.open().read().is_some() {
+            if arrived == Arrived::Opened {
                 app.nav().set(View::Decisions);
             }
-            CommandOutcome {
-                ok: true,
-                text: format!("created {name}"),
-            }
+            arrival_outcome("created", &name, &arrived)
         }
         many => CommandOutcome {
             ok: false,
@@ -766,6 +966,7 @@ pub fn import_estate(
     store.command().set(Some(command));
     store.log().clear();
     store.outcome().set(None);
+    store.ready().set(None);
     store.report().set(ImportReport::default());
     store.running().set(true);
 
@@ -862,6 +1063,8 @@ async fn run_import(
             .join(", ")
     };
     let done = |text: String| (CommandOutcome { ok: true, text }, false);
+    // an estate that was imported and did not open is a failed outcome, with the reason
+    let arrived = |outcome: CommandOutcome| (outcome, false);
     match (written.len(), estates.len()) {
         // satz exited zero and left nothing behind: the log says what it did, and this
         // is not an import that quietly succeeded
@@ -879,8 +1082,8 @@ async fn run_import(
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            open_estate(app, estate.config_path.clone(), estate_file).await;
-            done(format!("imported {name}"))
+            let how = arrive(app, Door::Import, estate.config_path.clone(), estate_file).await;
+            arrived(arrival_outcome("imported", &name, &how))
         }
         // a converted pack is a file, not an estate: there is nothing to open, and
         // saying so is better than opening something else
@@ -999,5 +1202,83 @@ pub async fn save_settings(app: Store<AppStore>, settings: Settings) -> Result<(
             toast(app, ToastKind::Error, message.clone());
             Err(message)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An update replaces the binary an open session runs on, so it waits for the estate
+    /// to be closed and names it; a check installs nothing and is never refused.
+    #[test]
+    fn satz_is_not_updated_under_an_open_estate_and_a_check_is_never_refused() {
+        assert_eq!(update_refused(None, false), None);
+        assert_eq!(update_refused(None, true), None);
+        assert_eq!(update_refused(Some("C0example.satz"), true), None);
+        assert_eq!(
+            update_refused(Some("C0example.satz"), false).as_deref(),
+            Some("Close C0example.satz first: an update replaces the satz its session runs on.")
+        );
+    }
+
+    /// A run that ends while another estate is open leaves that estate open and holds the
+    /// new one ready; with none open the new one is opened; the open one is not reopened.
+    #[test]
+    fn a_run_that_ends_while_another_estate_is_open_does_not_replace_it() {
+        let made = Path::new("/estates/acme/satz/C0example.satz");
+        assert_eq!(arrival(None, made), Arrival::Open);
+        assert_eq!(
+            arrival(
+                Some((Path::new("/estates/other/satz/other.satz"), "other.satz")),
+                made
+            ),
+            Arrival::Ready("other.satz".to_string())
+        );
+        assert_eq!(
+            arrival(Some((made, "C0example.satz")), made),
+            Arrival::IsOpen
+        );
+    }
+
+    /// The outcome says what became of the estate after satz wrote it: opened, held ready
+    /// beside the estate that stays open, or made and not opened — which is a failure
+    /// carrying the reason, never "created".
+    #[test]
+    fn the_outcome_says_what_became_of_the_estate_the_run_made() {
+        let opened = arrival_outcome("created", "C0example.satz", &Arrived::Opened);
+        assert_eq!(
+            (opened.ok, opened.text.as_str()),
+            (true, "created C0example.satz")
+        );
+
+        let ready = arrival_outcome(
+            "imported",
+            "C0example.satz",
+            &Arrived::Ready("other.satz".to_string()),
+        );
+        assert!(ready.ok);
+        assert_eq!(
+            ready.text,
+            "imported C0example.satz — it is ready to open; other.satz stays open"
+        );
+
+        let refused = arrival_outcome(
+            "created",
+            "C0example.satz",
+            &Arrived::NotOpened("an estate is already being opened".to_string()),
+        );
+        assert!(!refused.ok);
+        assert_eq!(
+            refused.text,
+            "created C0example.satz, and it was not opened: an estate is already being opened"
+        );
+
+        let same = arrival_outcome("imported", "C0example.satz", &Arrived::IsOpen);
+        assert!(
+            same.ok && same.text.contains("the open estate"),
+            "{}",
+            same.text
+        );
     }
 }

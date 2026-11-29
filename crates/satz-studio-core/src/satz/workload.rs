@@ -9,6 +9,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitStatus;
 
+use super::cli::END_OF_OPTIONS;
 use super::reports::{
     DetachedPack, GetPackReport, PackPlace, PackSourcesReport, PublishAction, Published,
     UpdatePackReport, WorkloadPacksReport,
@@ -37,15 +38,13 @@ pub enum NewPlace {
 }
 
 impl NewSource {
-    /// `pack-source add <name> …`. A folder is passed relative to `estate_dir`, the
+    /// `pack-source add … -- <name>`. A folder is passed relative to `estate_dir`, the
     /// directory of `config.toml`, so every clone laid out alike reads the same folder; a
-    /// folder with no relative way there (another drive) is passed as it was chosen.
+    /// folder with no relative way there (another drive) is passed as it was chosen. The
+    /// name comes last, after the word that ends the options, so a name that starts with
+    /// `-` is the name and no flag.
     pub fn argv(&self, estate_dir: &Path) -> Vec<String> {
-        let mut argv = vec![
-            "pack-source".to_string(),
-            "add".to_string(),
-            self.name.clone(),
-        ];
+        let mut argv = vec!["pack-source".to_string(), "add".to_string()];
         match &self.place {
             NewPlace::Github {
                 repo,
@@ -65,8 +64,16 @@ impl NewSource {
                 argv.extend(["--dir".to_string(), written.display().to_string()]);
             }
         }
+        argv.extend(positional(&self.name));
         argv
     }
+}
+
+/// A positional value after the word that ends the options ([`END_OF_OPTIONS`]): `--
+/// <value>`. A pack id is a file name in a pack source and a source's name is typed, so
+/// either can start with `-`; after `--` satz reads it as the value.
+fn positional(value: &str) -> [String; 2] {
+    [END_OF_OPTIONS.to_string(), value.to_string()]
 }
 
 /// `to` as a path relative to `from`, both absolute: `None` when they share no root.
@@ -112,16 +119,16 @@ pub async fn add_source(cli: &SatzCli, source: &NewSource) -> Result<String, Sat
     Ok(cli.output(&source.argv(&cli.config_dir)).await?.stdout)
 }
 
-/// `satz pack-source remove <name>`, refused by satz while `origin.toml` names it.
+/// `satz pack-source remove -- <name>`, refused by satz while `origin.toml` names it.
 pub async fn remove_source(cli: &SatzCli, name: &str) -> Result<String, SatzError> {
-    Ok(cli
-        .output(&[
-            "pack-source".to_string(),
-            "remove".to_string(),
-            name.to_string(),
-        ])
-        .await?
-        .stdout)
+    Ok(cli.output(&remove_source_argv(name)).await?.stdout)
+}
+
+/// The arguments of `satz pack-source remove -- <name>`.
+pub fn remove_source_argv(name: &str) -> Vec<String> {
+    let mut argv = vec!["pack-source".to_string(), "remove".to_string()];
+    argv.extend(positional(name));
+    argv
 }
 
 /// `--source <name>`.
@@ -143,17 +150,29 @@ pub enum Which {
 }
 
 impl Which {
-    fn args(&self) -> Vec<String> {
+    /// `--all` as a flag, or nothing: one pack's id is the command's positional.
+    fn flag(&self) -> Vec<String> {
         match self {
-            Which::One(id) => vec![id.clone()],
+            Which::One(_) => Vec::new(),
             Which::All => vec!["--all".to_string()],
+        }
+    }
+
+    /// The one pack's id, which goes after the word that ends the options.
+    fn id(&self) -> Option<&str> {
+        match self {
+            Which::One(id) => Some(id),
+            Which::All => None,
         }
     }
 }
 
-fn argv(command: &str, parts: [Vec<String>; 3]) -> Vec<String> {
+/// `<command> <flags…> [-- <id>]`: the flags first, and a pack id after the word that
+/// ends the options, so an id that starts with `-` is the id and no flag.
+fn argv(command: &str, flags: [Vec<String>; 3], id: Option<&str>) -> Vec<String> {
     std::iter::once(command.to_string())
-        .chain(parts.into_iter().flatten())
+        .chain(flags.into_iter().flatten())
+        .chain(id.into_iter().flat_map(positional))
         .collect()
 }
 
@@ -169,6 +188,7 @@ pub async fn list(
     cli.json_report(&argv(
         "packs",
         [source_args(source), estate_args(estate), Vec::new()],
+        None,
     ))
     .await
 }
@@ -181,6 +201,7 @@ pub async fn list_local(cli: &SatzCli, estate: &Path) -> Result<WorkloadPacksRep
     cli.json_report(&argv(
         "packs",
         [vec!["--local".to_string()], estate_args(estate), Vec::new()],
+        None,
     ))
     .await
 }
@@ -194,12 +215,7 @@ pub async fn get(
     source: &str,
     estate: &Path,
 ) -> Result<GetPackReport, SatzError> {
-    let (report, status) = cli
-        .json_stdout(&argv(
-            "get-pack",
-            [which.args(), source_args(source), estate_args(estate)],
-        ))
-        .await?;
+    let (report, status) = cli.json_stdout(&get_argv(which, source, estate)).await?;
     held(
         report,
         status,
@@ -225,7 +241,11 @@ pub async fn update(
         flags.push("--take-upstream".to_string());
     }
     let (report, status): (UpdatePackReport, _) = cli
-        .json_stdout(&argv("update-pack", [which.args(), flags, Vec::new()]))
+        .json_stdout(&argv(
+            "update-pack",
+            [which.flag(), flags, Vec::new()],
+            which.id(),
+        ))
         .await?;
     let clean = !report.attention;
     let says = if clean {
@@ -241,27 +261,35 @@ pub async fn detach(cli: &SatzCli, id: &str) -> Result<DetachedPack, SatzError> 
     let (report, status) = cli
         .json_stdout(&argv(
             "detach-pack",
-            [vec![id.to_string()], Vec::new(), Vec::new()],
+            [Vec::new(), Vec::new(), Vec::new()],
+            Some(id),
         ))
         .await?;
     held(report, status, true, "detach-pack", "it removed the row")
 }
 
-/// The arguments of `satz publish-pack <id> --source <name> --estate <estate> [--force]`;
-/// `--format json` is added where it runs.
+/// The arguments of `satz publish-pack --source <name> --estate <estate> [--force] --
+/// <id>`; `--format json` is added where it runs, before the `--`.
 pub fn publish_argv(id: &str, source: &str, estate: &Path, force: bool) -> Vec<String> {
-    let mut argv = vec![
-        "publish-pack".to_string(),
-        id.to_string(),
-        "--source".to_string(),
-        source.to_string(),
-        "--estate".to_string(),
-        estate.display().to_string(),
-    ];
-    if force {
-        argv.push("--force".to_string());
-    }
-    argv
+    let force = if force {
+        vec!["--force".to_string()]
+    } else {
+        Vec::new()
+    };
+    argv(
+        "publish-pack",
+        [source_args(source), estate_args(estate), force],
+        Some(id),
+    )
+}
+
+/// The arguments of `satz get-pack [--all] --source <name> --estate <estate> [-- <id>]`.
+pub fn get_argv(which: &Which, source: &str, estate: &Path) -> Vec<String> {
+    argv(
+        "get-pack",
+        [which.flag(), source_args(source), estate_args(estate)],
+        which.id(),
+    )
 }
 
 /// `satz publish-pack`: one of the repository's own packs copied into the folder source
@@ -452,7 +480,7 @@ mod tests {
         };
         assert_eq!(
             bare.argv(Path::new("/e/estate")),
-            ["pack-source", "add", "team", "--github", "acme/packs"]
+            ["pack-source", "add", "--github", "acme/packs", "--", "team"]
         );
         let full = NewSource {
             name: "team".into(),
@@ -467,14 +495,64 @@ mod tests {
             [
                 "pack-source",
                 "add",
-                "team",
                 "--github",
                 "acme/packs",
                 "--ref",
                 "v1",
                 "--path",
-                "workloads"
+                "workloads",
+                "--",
+                "team"
             ]
+        );
+    }
+
+    /// A pack id comes from a pack source and a source's name is typed: each is passed
+    /// after the word that ends the options, so one that starts with `-` is read as the
+    /// value and never as a flag — and the format flag the runner adds stays before it.
+    #[test]
+    fn an_id_or_a_name_that_starts_with_a_dash_is_passed_after_the_end_of_options() {
+        let estate = Path::new("/e/yaml/wp.satz");
+        let get = get_argv(&Which::One("--force".into()), "shared", estate);
+        assert_eq!(
+            get,
+            [
+                "get-pack",
+                "--source",
+                "shared",
+                "--estate",
+                "/e/yaml/wp.satz",
+                "--",
+                "--force"
+            ]
+        );
+        assert_eq!(
+            crate::satz::cli::with_flags(&get, &["--format", "json"])[5..],
+            ["--format", "json", "--", "--force"]
+        );
+        // every pack: a flag, and no positional to end the options for
+        assert_eq!(
+            get_argv(&Which::All, "shared", estate),
+            [
+                "get-pack",
+                "--all",
+                "--source",
+                "shared",
+                "--estate",
+                "/e/yaml/wp.satz"
+            ]
+        );
+        assert_eq!(
+            remove_source_argv("-rf"),
+            ["pack-source", "remove", "--", "-rf"]
+        );
+        let folder = NewSource {
+            name: "--github".into(),
+            place: NewPlace::Folder(PathBuf::from("/e/estate/packs")),
+        };
+        assert_eq!(
+            folder.argv(Path::new("/e/estate")),
+            ["pack-source", "add", "--dir", "packs", "--", "--github"]
         );
     }
 
@@ -485,16 +563,17 @@ mod tests {
             publish_argv("team-notes", "shared", estate, false),
             [
                 "publish-pack",
-                "team-notes",
                 "--source",
                 "shared",
                 "--estate",
-                "/e/yaml/wp.satz"
+                "/e/yaml/wp.satz",
+                "--",
+                "team-notes"
             ]
         );
         let forced = publish_argv("team-notes", "shared", estate, true);
-        assert_eq!(forced.last().map(String::as_str), Some("--force"));
-        assert_eq!(forced.len(), 7);
+        assert_eq!(forced[5..], ["--force", "--", "team-notes"]);
+        assert_eq!(forced.len(), 8);
     }
 
     #[test]
@@ -630,7 +709,7 @@ mod tests {
                 place: NewPlace::Folder(PathBuf::from(dir)),
             }
             .argv(estate)
-            .last()
+            .get(3)
             .cloned()
             .unwrap()
         };

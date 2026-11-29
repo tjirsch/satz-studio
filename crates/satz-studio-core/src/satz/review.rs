@@ -24,6 +24,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use super::cli::END_OF_OPTIONS;
 use super::reports::PackReview;
 use super::{SatzCli, SatzError};
 use crate::diag::{DiagSource, Diagnostic, plain};
@@ -62,14 +63,18 @@ impl ReviewedPack {
     }
 }
 
-/// `review-preset <pack> [--against <estate>]`: the arguments before the format and the
-/// destination, which [`SatzCli::json_verdict`] adds.
+/// `review-preset [--against <estate>] -- <pack>`: the arguments the format and the
+/// destination join, which [`SatzCli::json_verdict`] adds before the `--`. The pack is
+/// passed after the word that ends the options, so a path that starts with `-` is the
+/// pack and no flag.
 pub fn review_args(pack: &Path, against: Option<&Path>) -> Vec<String> {
-    let mut args = vec![COMMAND.to_string(), pack.display().to_string()];
+    let mut args = vec![COMMAND.to_string()];
     if let Some(estate) = against {
         args.push("--against".to_string());
         args.push(estate.display().to_string());
     }
+    args.push(END_OF_OPTIONS.to_string());
+    args.push(pack.display().to_string());
     args
 }
 
@@ -313,7 +318,11 @@ mod tests {
     fn the_arguments_name_the_pack_and_the_estate_it_is_judged_in() {
         assert_eq!(
             review_args(Path::new("/e/packs/team-access.satz"), None),
-            ["review-preset", "/e/packs/team-access.satz"]
+            ["review-preset", "--", "/e/packs/team-access.satz"]
+        );
+        assert_eq!(
+            review_args(Path::new("-pack.satz"), None),
+            ["review-preset", "--", "-pack.satz"]
         );
         assert_eq!(
             review_args(
@@ -322,9 +331,10 @@ mod tests {
             ),
             [
                 "review-preset",
-                "/e/packs/team-access.satz",
                 "--against",
-                "/e/yaml/C0example.satz"
+                "/e/yaml/C0example.satz",
+                "--",
+                "/e/packs/team-access.satz"
             ]
         );
     }

@@ -6,12 +6,18 @@ use dioxus_icons::lucide::{
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::sidebar::SidebarTrigger;
-use crate::state::{AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, View};
+use crate::state::{
+    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, View, close_refusal_now,
+    messages_now,
+};
 use crate::views::overview::owed_now;
 
 /// The top bar: the button that folds the sidebar, the open estate's name and directory,
 /// what acts on that estate beside them — reload, "Switch estate", "Close estate" — and at
-/// the far end the estate's status, whether it still owes anything, and the drawer toggle.
+/// the far end the estate's status, whether it still owes anything, and the drawer toggle
+/// with the count of the messages the drawer lists. "Switch estate" and "Close estate" are
+/// disabled while a command runs in the estate, and their tooltip then names the command:
+/// closing would kill it with no check and no restore.
 ///
 /// It carries the estate's ADDRESS and one status: whether the estate still owes anything,
 /// a button showing a check mark in the theme's success color when nothing is owed and
@@ -28,7 +34,10 @@ pub fn TopBar() -> Element {
     let estate_handle = try_use_context::<Coroutine<EstateAction>>();
     let open = app.open().cloned();
     let loading = app.estate().loading().cloned();
-    let diagnostics = app.estate().diagnostics().len();
+    // what the drawer lists: the estate's messages, the reviewed pack's and the window's
+    let messages = messages_now(app).len();
+    // why the estate cannot be left now: the command that is running in it
+    let busy = close_refusal_now(app);
     let drawer_open = app.drawer_open().cloned();
     // `None` on the Start screen: the status is an open estate's
     let owes = owed_now(app).map(|owed| owed.len());
@@ -60,7 +69,8 @@ pub fn TopBar() -> Element {
                     Button {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Icon,
-                        title: "Switch estate",
+                        disabled: busy.is_some(),
+                        title: leave_title("Switch estate", busy.as_deref()),
                         "aria-label": "Switch estate",
                         onclick: move |_| estate_handle.send(EstateAction::Switch),
                         ArrowLeftRight { size: 16 }
@@ -68,7 +78,8 @@ pub fn TopBar() -> Element {
                     Button {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Icon,
-                        title: "Close estate",
+                        disabled: busy.is_some(),
+                        title: leave_title("Close estate", busy.as_deref()),
                         "aria-label": "Close estate",
                         onclick: move |_| estate_handle.send(EstateAction::Close),
                         X { size: 16 }
@@ -100,12 +111,21 @@ pub fn TopBar() -> Element {
                     "aria-pressed": if drawer_open { "true" } else { "false" },
                     onclick: move |_| app.drawer_open().toggle(),
                     SearchCheck { size: 16 }
-                    if diagnostics > 0 {
-                        Badge { variant: BadgeVariant::Secondary, "{diagnostics}" }
+                    if messages > 0 {
+                        Badge { variant: BadgeVariant::Secondary, "{messages}" }
                     }
                 }
             }
         }
+    }
+}
+
+/// The tooltip of "Switch estate" and "Close estate": the action's name, and while a
+/// command keeps the estate open, why the button is disabled.
+fn leave_title(action: &str, busy: Option<&str>) -> String {
+    match busy {
+        Some(why) => format!("{action} — {why}"),
+        None => action.to_string(),
     }
 }
 
@@ -121,6 +141,17 @@ fn status_label(owes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_leave_button_says_why_it_is_disabled_while_a_command_runs() {
+        assert_eq!(leave_title("Close estate", None), "Close estate");
+        let busy = crate::state::close_refusal(true, Some("satz adopt"), None).unwrap();
+        let title = leave_title("Close estate", Some(&busy));
+        assert!(
+            title.starts_with("Close estate — satz adopt is running"),
+            "{title}"
+        );
+    }
 
     #[test]
     fn the_status_names_how_many_items_are_still_to_do() {

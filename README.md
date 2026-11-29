@@ -91,6 +91,13 @@ nothing and always needs it.
 estates beside them: "Open" on a card opens that estate, "Show in the file manager"
 shows its folder, and "Rescan" walks the folder again.
 
+A Create or Import run takes a while, and the window does not wait for it. The estate
+it made opens when the run ends, unless you opened another estate in the meantime: that
+one stays open, the run's outcome reads "created <estate> — it is ready to open;
+<the open estate> stays open", and the door carries "Open <estate>". The outcome says
+"created" or "imported" alone only for an estate that opened; one that was made and did
+not open says why.
+
 Nothing about how an estate reached the app is remembered: created, imported and opened
 estates show the same window, because the same facts are true of them.
 
@@ -107,14 +114,19 @@ the sidebar.
 satz says which kind of estate it is — an organization's estate or a workload estate —
 and the window follows it on the same path: an organization's estate has Presets and
 Packs, a workload estate Packs alone; Apply leaves the bootstrap to the organization;
-the compliance reports are offered where the library's catalogs are.
+the compliance reports are offered where the library's catalogs are. Until the estate
+file is read — and while it does not parse — the kind is not known, and the window
+offers nothing that belongs to one kind: no Presets, no bootstrap, no compliance card.
+The Overview says so in its "Kind" row.
 
 Beside the estate's name the top bar holds "Reload estate", "Switch estate" — the start
-screen with your estates listed — and "Close estate". At its far end a status button
+screen with your estates listed — and "Close estate". While a command runs in the
+estate the last two are disabled and their tooltip names the command: closing would
+stop it halfway, and "Cancel" is the way to stop it. At its far end a status button
 says whether the estate still owes anything — a green check when nothing is owed, the
 count of items otherwise — and opens the Overview, and "Messages" opens the Messages
-drawer: the messages satz has for the estate, each at its line, with their count on the
-button.
+drawer: the messages satz has for the estate, each at its line, and the errors and
+warnings the window reported, with the count of all of them on the button.
 
 What a command or a write reports arrives as a toast. A note is its own text. Errors and
 warnings are counted, not quoted — "1 error", "2 errors · 3 warnings" — and the Messages
@@ -266,7 +278,8 @@ Apply is the estate's way to the organization. Its first card says who is signed
 signed out, "Sign in" runs `gcloud auth application-default login` in your terminal and
 "Check again" reads the sign-in once more. Below it stand the state the estate is in,
 then the checks, the bootstrap, the HCL code, the plan and the apply, in that order;
-`apply` and `bootstrap` run in your terminal. Prerequisites the transpile found
+`apply` and `bootstrap` run in your terminal; on macOS and Linux the terminal then says
+how satz exited and waits for Enter, so a run that failed stays readable. Prerequisites the transpile found
 undeclared — the roles on the estate account and the APIs its calls need, or for a
 workload estate the APIs alone — are listed with "Write them into the estate", a write
 that goes through the same check and rollback as an answer.
@@ -314,6 +327,15 @@ the command that starts the agentic client; the editor a pack's file opens in; a
 theme — "System", "Light" or "Dark". They are kept in `settings.toml` in the
 `satz-studio` folder of the system's configuration directory, and "Show file" opens that
 folder. Settings is the one destination that stands without an open estate.
+
+"Update satz" waits for the open estate to be closed: the estate's session runs on the
+satz an update replaces. "Check only" installs nothing and is always there.
+
+The file holds seven keys — `satz_binary`, `dismissed_satz`, `mcp_allow`,
+`agent_command`, `editor`, `theme`, `last_root` — and a key left out takes its default.
+A file that does not parse, or that holds a key the app does not read, stops the app at
+startup with the reason on the screen: a misspelled `mcp_alow = "read"` is named there
+rather than leaving the ceiling at its default.
 
 ### The commands palette
 
@@ -435,7 +457,7 @@ the suite needs a network or a sign-in.
 | `tests/fixtures/` | an estate directory over satz's smoke estates, its `config.toml` pointing into the submodule; a test that writes copies it first |
 | `docs/` | [`architecture.md`](docs/architecture.md), [`ui.md`](docs/ui.md), [`verification.md`](docs/verification.md) and the decision records under [`adr/`](docs/adr/README.md) |
 | `scripts/` | the privacy gate (`check-names.sh`), the wording check (`check-wording.sh`, over the patterns in `check-wording.txt`), the pin move (`move-pin.sh <tag>`: the submodule, the vendored grammar and the recorded reports), the daily read of the newest satz release's own files through the grammar and the document layer (`check-newest-satz.sh`), the satz installer CI runs on Linux and macOS (`install-satz.sh`, the newest satz release verified against its SHA-256 sidecar and held to `MIN_SATZ` or newer; the Windows job does the same in a PowerShell step of `ci.yml`), the verification harness (`e2e.sh`), the grammar refresh (`sync-grammar.sh`), the third-party license texts (`update-third-party-licenses.sh`, which writes `THIRD-PARTY-LICENSES.md` from `Cargo.lock` with `cargo about`; `about.toml` is its allow-list of licenses and its targets, `about.hbs` its layout) |
-| `.github/workflows/` | `ci.yml` (once per commit — on a pull request, on the push to `main` that merges it, on a release tag and by hand — and once a day on `main` against the newest satz release, a failed daily run opening an issue: formatting, clippy, tests and a build of the app on Linux, macOS on Apple silicon and Windows; the verification harness and the third-party license texts against `Cargo.lock` on Linux), `release.yml` (the bundles of the three operating systems on a tag) and `names-gate.yml` (the privacy gate over the tree and the commits, and the wording check over the tree) |
+| `.github/workflows/` | `ci.yml` (once per commit — on a pull request, on the push to `main` that merges it, on a release tag, where `release.yml` calls it, and by hand — and once a day on `main` against the newest satz release, a failed daily run opening an issue: formatting, clippy, tests and a build of the app on Linux, macOS on Apple silicon and Windows; the verification harness and the third-party license texts against `Cargo.lock` on Linux), `release.yml` (the bundles of the three operating systems on a tag, built once the other two have passed on it) and `names-gate.yml` (the privacy gate over the tree and the commits, and the wording check over the tree, on the same events as `ci.yml`) |
 | `.githooks/` | the hooks that run the gates locally: pre-commit runs the privacy gate and the wording check over what is staged, commit-msg the privacy gate over the message |
 
 ## Release
@@ -445,7 +467,8 @@ version in `Cargo.toml`, commits it, tags it `vX.Y.Z` and pushes both; `release.
 is that configuration.
 
 The tag runs `.github/workflows/release.yml`: it refuses a tag that is not the
-workspace version, then `dx bundle` on each runner and a GitHub release with the
+workspace version, runs the checks of `ci.yml` and `names-gate.yml` on the tagged tree,
+and only when they pass `dx bundle` on each runner and a GitHub release with the
 bundles and a `.sha256` sidecar per file. The version in the file names is that same
 workspace version. A manual run of the workflow builds the same bundles as workflow
 artifacts.

@@ -9,14 +9,11 @@
 #
 # MIN_SATZ is read from crates/satz-studio-core/src/satz/binary.rs, the one place it
 # is defined; satz is taken from PATH, else from ~/.local/bin/satz, as the app takes
-# it. The tests are `cargo test -p satz-studio-core --locked --test 'e2e_*'`:
-# tests/e2e_interview.rs, tests/e2e_map.rs, tests/e2e_edit.rs, tests/e2e_import.rs,
-# tests/e2e_answer_shapes.rs, tests/e2e_pack_edges.rs, tests/e2e_notices.rs,
-# tests/e2e_review.rs, tests/e2e_mcp_config.rs, tests/e2e_interface.rs, tests/e2e_projects.rs,
-# tests/e2e_entries.rs and tests/e2e_workload_packs.rs,
-# each creating its own temporary
-# estate over vendor/satz, and tests/e2e_export.rs, which
-# exports the smoke estate's decisions sheet and workbook into a temporary directory. No live import runs: the
+# it. The tests are `cargo test -p satz-studio-core --locked --test 'e2e_*'`: every
+# crates/satz-studio-core/tests/e2e_*.rs, whichever files that is — cargo takes the
+# pattern, so a test file added there runs without being named here. Each creates its
+# own temporary estate over vendor/satz, or, as tests/e2e_export.rs does, writes into a
+# temporary directory. No live import runs: the
 # import tests drive the Terraform HCL shape, which reads files, and the state shape's
 # refusal of a raw .tfstate.
 # docs/verification.md says what they prove.

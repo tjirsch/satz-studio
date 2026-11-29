@@ -133,7 +133,7 @@ impl SatzCli {
 
     /// Run a reporting command and type the report it wrote. A reporting command takes
     /// one format and writes one file (satz's ADR 0021): `args` is the command and its
-    /// own arguments, and this appends `--format json` and an `--out` of its own — a
+    /// own arguments, and this adds `--format json` and an `--out` of its own — a
     /// file in a temporary directory that is removed when the call returns, whichever
     /// way it returns. A non-zero exit is an error carrying stderr, never a value; so
     /// is an exit that wrote no file.
@@ -179,8 +179,7 @@ impl SatzCli {
         &self,
         args: &[String],
     ) -> Result<(T, ExitStatus), SatzError> {
-        let mut argv = args.to_vec();
-        argv.extend(["--format".to_string(), "json".to_string()]);
+        let argv = with_flags(args, &["--format", "json"]);
         let command = argv.join(" ");
         let output = self
             .command(&argv)
@@ -201,7 +200,7 @@ impl SatzCli {
         }
     }
 
-    /// `args` with `--format json --out <file>` appended, run to its end: the status,
+    /// `args` with `--format json --out <file>` added ([`with_flags`]), run to its end: the status,
     /// stderr, and the file it wrote — read before the temporary directory goes.
     async fn report_run(&self, args: &[String]) -> Result<ReportRun, SatzError> {
         let dir = tempfile::Builder::new()
@@ -212,13 +211,10 @@ impl SatzCli {
                 source: e,
             })?;
         let out = dir.path().join("report.json");
-        let mut argv = args.to_vec();
-        argv.extend([
-            "--format".to_string(),
-            "json".to_string(),
-            "--out".to_string(),
-            out.display().to_string(),
-        ]);
+        let argv = with_flags(
+            args,
+            &["--format", "json", "--out", &out.display().to_string()],
+        );
         let command = argv.join(" ");
         let output = self
             .command(&argv)
@@ -236,6 +232,25 @@ impl SatzCli {
             command,
         })
     }
+}
+
+/// The word that ends a command's options: every argument after it is a positional,
+/// whatever it starts with. A value that reaches satz from outside the app — a pack id
+/// from a pack source, a source's name — is passed after it, so one that starts with `-`
+/// is read as the value it is and never as a flag.
+pub const END_OF_OPTIONS: &str = "--";
+
+/// `args` with `flags` added where satz reads them as flags: before the
+/// [`END_OF_OPTIONS`] word when `args` carries one, at the end otherwise.
+pub fn with_flags(args: &[String], flags: &[&str]) -> Vec<String> {
+    let at = args
+        .iter()
+        .position(|a| a == END_OF_OPTIONS)
+        .unwrap_or(args.len());
+    let mut argv = args[..at].to_vec();
+    argv.extend(flags.iter().map(|f| (*f).to_string()));
+    argv.extend_from_slice(&args[at..]);
+    argv
 }
 
 /// One reporting command, run: what [`SatzCli::json_report`] and
@@ -338,4 +353,27 @@ async fn join_pumps(
             .map_err(|e| SatzError::Io { context, source: e })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A flag the runner adds goes where satz reads it as a flag: at the end of a
+    /// command without positionals after `--`, and before the `--` of one with them.
+    #[test]
+    fn a_flag_is_added_before_the_word_that_ends_the_options() {
+        let args = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            with_flags(
+                &args(&["questions", "C0example.satz"]),
+                &["--format", "json"]
+            ),
+            ["questions", "C0example.satz", "--format", "json"]
+        );
+        assert_eq!(
+            with_flags(&args(&["detach-pack", "--", "-x"]), &["--format", "json"]),
+            ["detach-pack", "--format", "json", "--", "-x"]
+        );
+    }
 }
