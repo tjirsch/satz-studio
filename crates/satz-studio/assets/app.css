@@ -1161,10 +1161,55 @@ span[data-style][padding="true"] {
   text-overflow: ellipsis;
 }
 
-/* a Params row in source mode: the value's line starts where the name's first line does
-   (the name block's own 2px), not 4px lower */
-.param-row .param-row__tags {
-  padding: 2px 0 4px;
+/* A Params row in source mode is one grid of shared rows: the name beside the value's
+   line, "line <n>" beside the explanation, each pair on one baseline whatever their font
+   sizes, then the source field (and the raw line) in the right column. The name and field
+   wrappers give their parts to the row's grid (display: contents); the tools keep the
+   top of the row. Value mode keeps its own layout. */
+.param-row--source {
+  align-items: baseline;
+}
+
+.param-row--source > .param-row__name,
+.param-row--source > .param-row__field {
+  display: contents;
+}
+
+.param-row--source .param-row__title {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.param-row--source .param-row__line {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: end;
+}
+
+.param-row--source .param-row__field > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.param-row--source .param-row__tags {
+  grid-row: 1;
+  padding: 0;
+}
+
+.param-row--source .source-line {
+  grid-row: 2;
+}
+
+.param-row--source .param-row__field > .field,
+.param-row--source .param-row__field > .param-row__raw {
+  align-self: start;
+}
+
+.param-row--source > .param-row__tools {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
 }
 
 .param-row__title {

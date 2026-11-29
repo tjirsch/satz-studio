@@ -263,7 +263,9 @@ fn ParamRowView(
     let supporting = supporting_text(&row);
 
     rsx! {
-        div { class: "param-row", id: "{anchor}",
+        div {
+            class: if in_source && entries.is_none() { "param-row param-row--source" } else { "param-row" },
+            id: "{anchor}",
             div { class: "param-row__name",
                 div { class: "param-row__title",
                     if row.one_way_door {
