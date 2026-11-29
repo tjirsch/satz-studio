@@ -1445,11 +1445,13 @@ span[data-style][padding="true"] {
   flex: none;
 }
 
+/* no inline padding: the icon stands at the scroll's edge and the pack's name on the
+   edge the card's text has below it (the library's 1.5rem card padding) */
 .interview__pack {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 4px 0;
+  padding: 8px 0 0;
 }
 
 .interview__pack-head {
@@ -1459,10 +1461,21 @@ span[data-style][padding="true"] {
   color: var(--focused-border-color);
 }
 
-/* the trigger fills its box, so the box is as wide as the pack's name and chevron */
+/* the icon stays whole over the trigger's hover ground, which reaches under it */
+.interview__pack-head > svg {
+  flex: none;
+  position: relative;
+  z-index: 1;
+}
+
+/* the trigger fills its box, so the box is as wide as the pack's name and chevron; the
+   box starts the button's own inline padding early (a small button that holds an icon:
+   0.625rem), so the name stands 24px in — the icon and the head's gap — where the
+   description below it and the card's text start */
 .interview__pack-toggle {
   width: fit-content;
   min-width: 0;
+  margin-inline-start: -0.625rem;
 }
 
 /* the app's own text inside the ghost button keeps the pack header's blue */
@@ -2289,6 +2302,18 @@ span[data-style][padding="true"] {
   white-space: normal;
 }
 
+/* The change dot (src/widgets/change_dot.rs): a filled circle in the theme's error
+   color, the one a destructive badge is filled with, centered on the line of the name it
+   stands beside. The library has no such part. */
+.change-dot {
+  display: inline-block;
+  vertical-align: middle;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary-error-color);
+}
+
 /* The entry table of a list with an `entries` statement (src/widgets/entry_table.rs):
    a plain table, the library has none; Estate → Params and Estate → Interfaces. */
 .entry-table {
@@ -2664,6 +2689,13 @@ span[data-style][padding="true"] {
 .wpacks__toggle {
   width: fit-content;
   min-width: 0;
+}
+
+/* the trigger around a pack's name starts the button's own inline padding early (a small
+   button that holds an icon: 0.625rem), so the name stands at the row's left edge, where
+   the name of a pack without a description stands and where the description opens */
+.wpacks__toggle--name {
+  margin-inline-start: -0.625rem;
 }
 
 /* the pack's name and its description join the row's head: the name in place, the

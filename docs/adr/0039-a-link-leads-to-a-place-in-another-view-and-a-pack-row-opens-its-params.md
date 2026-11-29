@@ -1,6 +1,6 @@
 # 0039 — A link leads to a place in another view, and a pack's row opens its params
 
-- **Status:** accepted
+- **Status:** accepted; the state of a pack that changed is a dot, not a badge: amended by 0041
 - **Date:** 2026-11-28
 - **Deciders:** the maintainer
 

@@ -35,9 +35,9 @@ use satz_studio_core::satz::reports::{
 use satz_studio_core::satz::workload::{Which, new_pack_id};
 
 use dioxus_icons::lucide::{
-    ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, CircleAlert, CloudDownload, CloudOff,
-    Copy as CopyIcon, Diff, Download, FilePlus, FolderInput, FolderUp, History, Hourglass, Package,
-    Pencil, RefreshCw, SlidersHorizontal, Tag, Unlink,
+    ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, CircleAlert, CloudDownload,
+    Copy as CopyIcon, Diff, Download, FilePlus, FolderInput, FolderUp, Package, Pencil, RefreshCw,
+    SlidersHorizontal, Tag, Unlink,
 };
 
 use crate::components::badge::{Badge, BadgeVariant};
@@ -54,7 +54,7 @@ use crate::views::commands::copy_to_clipboard;
 use crate::views::pack_sources::{PackSourcesCard, Sheet};
 use crate::views::publish_pack::PublishDialog;
 use crate::widgets::marks::{AskedBadge, UnmetBadge};
-use crate::widgets::{Field, HelpButton, Tip};
+use crate::widgets::{ChangeDot, Field, HelpButton, Tip};
 
 /// What gives a value a pack reads, as satz matched the read against the estate: the
 /// group the expander lists it under.
@@ -239,40 +239,22 @@ fn export_groups(exports: &[PackExport]) -> Vec<(Option<String>, Vec<PackExport>
     groups
 }
 
-/// The badge a pack's state earns: the word, and whether it is an error. A pack that is
-/// current, the repository's own or only available needs no word. `local` says the row is
-/// `satz packs --local`'s, which read no source: its `not-checked` is a fetched file
-/// unchanged since its fetch, not a pack of another source.
-fn badge(state: PackState, local: bool) -> Option<(&'static str, bool)> {
+/// What the change dot beside a pack's name says: the state in a few words, then what it
+/// means. Only a pack that changed against the file it was fetched as, or against its
+/// source, earns the dot: one that is current, the repository's own, only available or
+/// not compared with a source shows nothing.
+fn change(state: PackState) -> Option<&'static str> {
     match state {
-        PackState::Behind => Some(("Update available", false)),
-        PackState::Edited => Some(("Edited here", false)),
-        PackState::Gone => Some(("Gone from source", true)),
-        PackState::NotChecked if local => Some(("Unchanged since fetched", false)),
-        PackState::NotChecked => Some(("Not checked", false)),
-        PackState::Own | PackState::Current | PackState::Available => None,
-    }
-}
-
-/// What the badge a pack's state earns means, as its tooltip says it.
-fn badge_tip(state: PackState, local: bool) -> &'static str {
-    match state {
-        PackState::Behind => {
-            "The pack source has a newer version of this pack than the one in this estate's packs folder. Update takes it; a pack edited here is compared first."
-        }
-        PackState::Edited => {
-            "The copy in this estate's packs folder differs from the version it was fetched as: it was changed here. An update shows the difference before it replaces anything."
-        }
-        PackState::Gone => {
-            "The pack source no longer has this pack. The copy in this estate's packs folder stays as it is and gets no updates."
-        }
-        PackState::NotChecked if local => {
-            "The copy in this estate's packs folder is the one fetched; this list read no pack source, so whether the source has a newer version is not known. Choose a source to compare."
-        }
-        PackState::NotChecked => {
-            "Whether the pack source has a newer version of this pack was not checked."
-        }
-        PackState::Own | PackState::Current | PackState::Available => "",
+        PackState::Behind => Some(
+            "Update available: The pack source has a newer version of this pack than the one in this estate's packs folder. Update takes it; a pack edited here is compared first.",
+        ),
+        PackState::Edited => Some(
+            "Edited here: The copy in this estate's packs folder differs from the version it was fetched as: it was changed here. An update shows the difference before it replaces anything.",
+        ),
+        PackState::Gone => Some(
+            "Gone from source: The pack source no longer has this pack. The copy in this estate's packs folder stays as it is and gets no updates.",
+        ),
+        PackState::NotChecked | PackState::Own | PackState::Current | PackState::Available => None,
     }
 }
 
@@ -310,17 +292,6 @@ pub fn unmet_tip(row: &WorkloadPackRow) -> String {
     )
 }
 
-/// The Lucide icon of the badge a pack's state earns, `size` pixels square.
-fn badge_icon(state: PackState, local: bool, size: u32) -> Element {
-    match state {
-        PackState::Behind => rsx! { RefreshCw { size } },
-        PackState::Edited => rsx! { Pencil { size } },
-        PackState::Gone => rsx! { CloudOff { size } },
-        PackState::NotChecked if local => rsx! { History { size } },
-        _ => rsx! { Hourglass { size } },
-    }
-}
-
 /// The versions of a row: the local one, the source's where it differs.
 fn versions(row: &WorkloadPackRow) -> String {
     match (&row.version, &row.upstream_version) {
@@ -350,8 +321,7 @@ fn origin_text(row: &WorkloadPackRow) -> Option<String> {
 }
 
 /// One pack of `packs_dir`, as the card lists it: the `use` path the estate reads it by,
-/// where it does, the names it is used under, satz's row for it once a listing names it,
-/// and whether that row is the local listing's.
+/// where it does, the names it is used under and satz's row for it once a listing names it.
 #[derive(Debug, Clone, PartialEq)]
 struct HereRow {
     id: String,
@@ -360,7 +330,6 @@ struct HereRow {
     /// order of their lines (satz's ADR 0109); empty where only a flat line uses it
     named: Vec<String>,
     row: Option<WorkloadPackRow>,
-    local: bool,
 }
 
 /// The packs of `packs_dir`: every one the estate uses, in the order of its `use` lines,
@@ -373,46 +342,42 @@ fn here_rows(
     local: Option<&WorkloadPacksReport>,
     used: &[(String, String, Option<String>)],
 ) -> Vec<HereRow> {
-    let here = |r: &WorkloadPacksReport, is_local: bool| -> Vec<(WorkloadPackRow, bool)> {
+    let here = |r: &WorkloadPacksReport| -> Vec<WorkloadPackRow> {
         r.packs
             .iter()
             .filter(|p| p.state != PackState::Available)
-            .map(|p| (p.clone(), is_local))
+            .cloned()
             .collect()
     };
-    let mut listed: Vec<(WorkloadPackRow, bool)> =
-        source.map(|r| here(r, false)).unwrap_or_default();
-    for (row, is_local) in local.map(|r| here(r, true)).unwrap_or_default() {
-        if listed.iter().all(|(p, _)| p.id != row.id) {
-            listed.push((row, is_local));
+    let mut listed: Vec<WorkloadPackRow> = source.map(here).unwrap_or_default();
+    for row in local.map(here).unwrap_or_default() {
+        if listed.iter().all(|p| p.id != row.id) {
+            listed.push(row);
         }
     }
-    let row_of = |id: &str| listed.iter().find(|(p, _)| p.id == id).cloned();
+    let row_of = |id: &str| listed.iter().find(|p| p.id == id).cloned();
     let mut rows: Vec<HereRow> = Vec::new();
     for (id, path, named) in used {
         match rows.iter_mut().find(|r| &r.id == id) {
             Some(r) => r.named.extend(named.clone()),
             None => {
-                let found = row_of(id);
                 rows.push(HereRow {
                     id: id.clone(),
                     used: Some(path.clone()),
                     named: named.iter().cloned().collect(),
-                    local: found.as_ref().is_some_and(|(_, l)| *l),
-                    row: found.map(|(p, _)| p),
+                    row: row_of(id),
                 });
             }
         }
     }
     let mut others: Vec<HereRow> = listed
         .iter()
-        .filter(|(p, _)| used.iter().all(|(id, _, _)| id != &p.id))
-        .map(|(p, is_local)| HereRow {
+        .filter(|p| used.iter().all(|(id, _, _)| id != &p.id))
+        .map(|p| HereRow {
             id: p.id.clone(),
             used: None,
             named: Vec::new(),
             row: Some(p.clone()),
-            local: *is_local,
         })
         .collect();
     others.sort_by(|a, b| a.id.cmp(&b.id));
@@ -613,7 +578,7 @@ pub fn WorkloadPacksPane() -> Element {
                     }
                     CardContent {
                         for row in available {
-                            PackLine { key: "{row.id}", id: row.id.clone(), row: Some(row.clone()), folders: folders.clone(), local: false, used: false, named: Vec::new(), description: None, links: BTreeMap::new(), file: None, estate_file: open.main.clone(), edited: None, busy, confirm, publishing }
+                            PackLine { key: "{row.id}", id: row.id.clone(), row: Some(row.clone()), folders: folders.clone(), used: false, named: Vec::new(), description: None, links: BTreeMap::new(), file: None, estate_file: open.main.clone(), edited: None, busy, confirm, publishing }
                         }
                     }
                 }
@@ -764,8 +729,8 @@ fn HereCard(
                 }
                 HelpButton { title: "Workload packs",
                     p { "The packs this estate uses come first, then the other files of {packs_dir}. A fetched pack is recorded in origin.toml beside the packs with the name of its source; a pack without a row there is this repository's own, and no fetch and no update writes it." }
-                    p { "Choosing a pack source runs satz packs against it, and each fetched pack says how it stands: Update available — unchanged here, and the source holds a newer file; Edited here — changed since it was fetched, so an update leaves it as it is and shows the difference; Gone from source — the source holds it no longer; Not checked — fetched from another source than the one listed." }
-                    p { "Before a source is chosen, satz packs --local lists the packs here without reading any source, so nothing goes over the network: Edited here — changed since it was fetched; Unchanged since fetched — the file is the one that was fetched, and whether its source holds a newer one is known once that source is chosen." }
+                    p { "Choosing a pack source runs satz packs against it, and a red dot beside a fetched pack's name says it changed, its tooltip how: Update available — unchanged here, and the source holds a newer file; Edited here — changed since it was fetched, so an update leaves it as it is and shows the difference; Gone from source — the source holds it no longer. A pack without a dot is as its source has it, or was fetched from another source than the one listed." }
+                    p { "Before a source is chosen, satz packs --local lists the packs here without reading any source, so nothing goes over the network: the dot says Edited here — changed since it was fetched; a pack without one is the file that was fetched, and whether its source holds a newer one is known once that source is chosen." }
                     p { "Interfaces on a pack counts what flows through it, seen from the pack: ↓ in, the values it reads from the interface folders this estate uses; ↑ out, the values it exports. Opening it shows both as tables, in the place Params opens in: one of the two is open at a time. In is grouped by what gives each value — an interface folder, named with the organization's estate that wrote it, the estate itself where it sets the param the value would fill, or not given, with why — each value with its export's description and the param it fills with that param's question. Out is grouped by interface, the core exports first, each with its description. The mark unmet read stands on a pack with a value this estate does not give; the transpile refuses it once the estate uses the pack." }
                     p { "Params opens the rest of what a pack declares: its params with their defaults, marked asked where a question asks for them, and its list params with their fields. For a pack this estate uses, a param's name opens its row in Estate → Params and the asked mark opens the question in Decisions." }
                     p { "Reload reads the estate again, the packs here and the listed pack source with them: the way to see a pack after New pack or Edit, since the window cannot tell when the editor is done with the file." }
@@ -804,7 +769,6 @@ fn HereCard(
                     estate_file: estate_file.clone(),
                     row: here.row,
                     folders: folders.clone(),
-                    local: here.local,
                     busy,
                     confirm,
                     publishing,
@@ -850,10 +814,10 @@ fn HereCard(
     }
 }
 
-/// One pack: its id, version, badge, where it comes from and what can be done. `row` is
-/// satz's, once a listing names it, and `local` says that listing read no source; `used`
-/// says the estate reads it, and `named` the names of the named uses that read it — a
-/// badge each; `file` is where it is, for a pack that is here; `estate_file` is the
+/// One pack: its id, the change dot of a pack that changed ([`change`]), its version,
+/// where it comes from and what can be done. `row` is satz's, once a listing names it;
+/// `used` says the estate reads it, and `named` the names of the named uses that read it
+/// — a badge each; `file` is where it is, for a pack that is here; `estate_file` is the
 /// estate's main file, which an unused pack's line is written into ([`UseLine`]);
 /// `folders` are the interface folders the estate uses, which the expander names;
 /// `links` where each param of a pack the estate uses leads ([`param_links`]). A link to
@@ -864,7 +828,6 @@ fn PackLine(
     id: String,
     row: Option<WorkloadPackRow>,
     folders: Vec<InterfaceFolder>,
-    local: bool,
     used: bool,
     named: Vec<String>,
     description: Option<String>,
@@ -913,7 +876,7 @@ fn PackLine(
                         class: "wpacks__about",
                         open: about_open(),
                         on_open_change: move |now: bool| about_open.set(now),
-                        div { class: "wpacks__toggle",
+                        div { class: "wpacks__toggle wpacks__toggle--name",
                             CollapsibleTrigger {
                                 r#as: {
                                     let id = id.clone();
@@ -944,6 +907,9 @@ fn PackLine(
                 } else {
                     code { class: "interfaces__export-name", "{id}" }
                 }
+                if let Some(text) = state.and_then(change) {
+                    ChangeDot { text }
+                }
                 if let Some(row) = &row {
                     span { class: "interfaces__supporting", {versions(row)} }
                 }
@@ -952,16 +918,6 @@ fn PackLine(
                         Badge { variant: BadgeVariant::Outline,
                             Tag { size: 12 }
                             "named {name}"
-                        }
-                    }
-                }
-                if let Some(s) = state
-                    && let Some((word, error)) = badge(s, local)
-                {
-                    Tip { text: badge_tip(s, local).to_string(),
-                        Badge { variant: if error { BadgeVariant::Destructive } else { BadgeVariant::Outline },
-                            {badge_icon(s, local, 12)}
-                            "{word}"
                         }
                     }
                 }
@@ -1584,24 +1540,6 @@ mod tests {
             "{tip}"
         );
         assert!(!tip.contains("rag_project_id"), "{tip}");
-        // every badge a state earns has a tooltip, and a state with no badge has none
-        for s in [
-            PackState::Behind,
-            PackState::Edited,
-            PackState::Gone,
-            PackState::NotChecked,
-            PackState::Own,
-            PackState::Current,
-            PackState::Available,
-        ] {
-            for local in [true, false] {
-                assert_eq!(
-                    badge(s, local).is_some(),
-                    !badge_tip(s, local).is_empty(),
-                    "{s:?} {local}"
-                );
-            }
-        }
     }
 
     fn param(name: &str, prompt: Option<&str>, why: Option<&str>) -> PackParam {
@@ -1761,39 +1699,31 @@ mod tests {
         );
     }
 
+    /// Only a pack that changed earns the change dot, and the dot says which change it is
+    /// and what it means; a pack that is as it was fetched, or that no source was
+    /// compared with, shows no mark.
     #[test]
-    fn only_a_state_that_needs_attention_earns_a_badge() {
-        for local in [false, true] {
-            assert_eq!(
-                badge(PackState::Behind, local).map(|b| b.0),
-                Some("Update available")
+    fn only_a_pack_that_changed_earns_the_change_dot() {
+        for (state, word) in [
+            (PackState::Behind, "Update available: "),
+            (PackState::Edited, "Edited here: "),
+            (PackState::Gone, "Gone from source: "),
+        ] {
+            let text = change(state).unwrap_or_else(|| panic!("{state:?} earns the dot"));
+            assert!(text.starts_with(word), "{text}");
+            assert!(
+                text.len() > word.len() + 40,
+                "the explanation follows: {text}"
             );
-            assert_eq!(
-                badge(PackState::Edited, local).map(|b| b.0),
-                Some("Edited here")
-            );
-            assert_eq!(
-                badge(PackState::Gone, local),
-                Some(("Gone from source", true))
-            );
-            for quiet in [PackState::Current, PackState::Own, PackState::Available] {
-                assert_eq!(badge(quiet, local), None, "{quiet:?}");
-            }
         }
-        assert_eq!(
-            badge(PackState::NotChecked, false).map(|b| b.0),
-            Some("Not checked")
-        );
-    }
-
-    /// The local listing read no source: its `not-checked` says the fetched file is the
-    /// one that was fetched, not that another source was read.
-    #[test]
-    fn a_local_not_checked_pack_is_unchanged_since_fetched() {
-        assert_eq!(
-            badge(PackState::NotChecked, true),
-            Some(("Unchanged since fetched", false))
-        );
+        for quiet in [
+            PackState::NotChecked,
+            PackState::Current,
+            PackState::Own,
+            PackState::Available,
+        ] {
+            assert_eq!(change(quiet), None, "{quiet:?}");
+        }
     }
 
     #[test]
@@ -1894,7 +1824,6 @@ mod tests {
         assert_eq!(rows[0].row, None, "a used pack satz did not list");
         assert_eq!(rows[1].row.as_ref().map(|r| r.state), Some(PackState::Own));
         assert_eq!(rows[3].used, None);
-        assert!(rows.iter().all(|r| !r.local));
     }
 
     /// The local listing gives every pack here its row before a source is listed; once one
@@ -1922,7 +1851,7 @@ mod tests {
             rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
             ["alpha", "fresh"]
         );
-        assert!(rows.iter().all(|r| r.local && r.row.is_some()));
+        assert!(rows.iter().all(|r| r.row.is_some()));
 
         let source = report(vec![
             with("alpha", PackState::Behind),
@@ -1937,9 +1866,9 @@ mod tests {
             rows[0].row.as_ref().map(|r| r.state),
             Some(PackState::Behind)
         );
-        assert!(!rows[0].local, "the source's row wins");
-        assert!(
-            rows[1].local,
+        assert_eq!(
+            rows[1].row.as_ref().map(|r| r.state),
+            Some(PackState::Own),
             "a pack the source listing does not name keeps its local row"
         );
     }

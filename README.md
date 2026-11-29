@@ -170,14 +170,16 @@ here. Packs lists every workload pack the estate uses first, each with a badge p
 it is used under, then the other files of `packs_dir`: the ones the repository wrote
 itself ("Own pack") and the ones `satz get-pack` fetched. When Packs opens,
 `satz packs --local` lists them without reading any pack source — no network — so each
-row has its state, where it came from and its params at once: a fetched pack is "Edited
-here" or "Unchanged since fetched". The name of a pack the estate uses opens the pack's
+row has its state, where it came from and its params at once: a fetched pack that was
+changed here carries a red dot beside its name ("Edited here"), one that is as it was
+fetched carries none. The name of a pack the estate uses opens the pack's
 description under its row.
 
 Choosing a pack source — `satz`, the satz repository's `packs/`, then each source
 `config.toml` names, a GitHub repository or a folder — says how each fetched pack stands
-against it, with a badge where it needs you ("Update available", "Edited here", "Gone
-from source", "Not checked"), and what the source holds beyond them. A row's actions
+against it — a red dot beside the name of a pack that changed, its tooltip saying how
+("Update available", "Edited here", "Gone from source"), and nothing on a pack that did
+not — and what the source holds beyond them. A row's actions
 follow its state: "Fetch" takes a pack the estate does not have (`satz get-pack`);
 "Update" brings a fetched pack up to its source (`satz update-pack`), and "Update all"
 in the card's head does that for every pack with an update available; on a pack edited
