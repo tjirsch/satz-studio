@@ -3,8 +3,10 @@
    this file arranges them: the top bar over the view, the path bar and the drawer under
    it, the columns and rows inside a view. It never restyles a library component by its
    class — `dx` renames the components' classes when it builds, so a rule aimed at one
-   would not even match. Two rules reach a component by its `data-slot` attribute, each
-   where it stands: the sidebar's width and the question selected in Decisions' list.
+   would not even match. Four rules reach a component by the attributes it writes, each
+   where it stands: a card's content as a column with a gap, a badge on one line, the
+   sidebar's width, and a row of the Decisions list — the one place colors are set on a
+   component (docs/ui.md, Layout).
    The elements that are the app's own (the tree, the connector tree, the command
    log, the estate map) take their colors from the theme's variables. */
 

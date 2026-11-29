@@ -22,7 +22,7 @@ use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
     AppAction, AppStore, AppStoreStoreExt, SatzStatus, ToastKind, UpdateStoreStoreExt,
-    ahead_sentence, toast, update_refused,
+    ahead_sentence, satz_path_refused, toast, update_refused,
 };
 use crate::views::satz_release::SatzReleaseActions;
 use crate::widgets::Field;
@@ -81,6 +81,13 @@ pub fn SettingsView() -> Element {
     // the estate to be closed; "Check only" installs nothing and stays
     let open_name = app.open().read().as_ref().map(|o| o.name.clone());
     let update_waits = update_refused(open_name.as_deref(), false);
+    // a changed satz path is the same mismatch, so it is not saved while the estate is
+    // open: the field says why, and Save waits until the path is the saved one again
+    let path_waits = satz_path_refused(
+        open_name.as_deref(),
+        saved.satz_binary.as_deref(),
+        draft().satz_binary.as_deref(),
+    );
     let update_command = app.update().command().cloned();
     let update_log = app.update().log().cloned();
     let update_outcome = app.update().outcome().cloned();
@@ -113,8 +120,8 @@ pub fn SettingsView() -> Element {
                             value: draft().satz_binary.map(|p| p.display().to_string()).unwrap_or_default(),
                             placeholder: "on PATH, then ~/.local/bin/satz",
                             monospace: true,
-                            supporting: satz_text,
-                            error: satz_error,
+                            supporting: path_waits.clone().unwrap_or(satz_text),
+                            error: satz_error || path_waits.is_some(),
                             oninput: move |v: String| draft.write().satz_binary = if v.trim().is_empty() { None } else { Some(PathBuf::from(v.trim())) },
                         }
                         // satz owns its own updater, so the app runs it rather than fetching
@@ -260,7 +267,7 @@ pub fn SettingsView() -> Element {
                 }
                 span { class: "grow" }
                 Button { variant: ButtonVariant::Ghost, disabled: !dirty, onclick: move |_| draft.set(app.settings().cloned()), "Discard" }
-                Button { disabled: !dirty || editor_error, onclick: move |_| handle.send(AppAction::SaveSettings(draft())), Save { size: 16 } "Save" }
+                Button { disabled: !dirty || editor_error || path_waits.is_some(), onclick: move |_| handle.send(AppAction::SaveSettings(draft())), Save { size: 16 } "Save" }
             }
         }
     }

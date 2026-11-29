@@ -7,7 +7,8 @@
 //! client needs to reach this estate as `satz mcp-config` prints it ([`mcp_config`]), the MCP
 //! session over `satz mcp` ([`mcp`]), `satz interfaces`, the interface plane through the
 //! CLI, and how a command that writes the estate file ends ([`project`]), and one session per open estate that
-//! every view shares ([`session`]). [`reports`] are the JSON payloads a reporting command
+//! every view shares ([`session`]), and the time limits on the calls that are bounded by nature
+//! ([`timeout`]). [`reports`] are the JSON payloads a reporting command
 //! writes with `--format json` and the server returns as `structuredContent`.
 
 pub mod binary;
@@ -24,6 +25,7 @@ pub mod review;
 pub mod scan;
 pub mod self_update;
 pub mod session;
+pub mod timeout;
 pub mod workload;
 
 pub use binary::{Ahead, MIN_SATZ, SatzBinary};
@@ -143,4 +145,11 @@ pub enum SatzError {
     Closed(String),
     #[error("cancelled")]
     Cancelled,
+    /// A call that is bounded by nature passed its limit ([`timeout`]): `what` names the
+    /// call as the person reads it.
+    #[error("satz did not answer {what} within {} seconds", limit.as_secs())]
+    TimedOut {
+        what: String,
+        limit: std::time::Duration,
+    },
 }

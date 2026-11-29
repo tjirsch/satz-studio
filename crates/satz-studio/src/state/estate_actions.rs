@@ -189,6 +189,32 @@ pub enum PackOp {
     },
 }
 
+impl SourceOp {
+    /// What the command does while it runs, as the refusal to close the estate says it
+    /// ([`super::close_refusal`]).
+    pub fn in_flight(&self) -> &'static str {
+        match self {
+            SourceOp::List => "the pack sources are being listed",
+            SourceOp::Add(_) => "a pack source is being added",
+            SourceOp::Remove(_) => "a pack source is being removed",
+        }
+    }
+}
+
+impl PackOp {
+    /// What the command does while it runs, as the refusal to close the estate says it
+    /// ([`super::close_refusal`]).
+    pub fn in_flight(&self) -> &'static str {
+        match self {
+            PackOp::ListLocal | PackOp::List(_) => "the packs are being listed",
+            PackOp::Get(_) => "a pack is being fetched",
+            PackOp::Update { .. } => "a pack is being updated",
+            PackOp::Detach(_) => "a pack is being detached",
+            PackOp::Publish { .. } => "a pack is being published",
+        }
+    }
+}
+
 pub async fn estate_coroutine(
     mut rx: UnboundedReceiver<EstateAction>,
     session: Arc<EstateSession>,
@@ -253,58 +279,64 @@ pub async fn estate_coroutine(
                 reload(&session, app).await;
             }
             EstateAction::ReviewPack { pack, against } => {
-                if app.estate().reviewing().cloned() {
+                if app.estate().reviewing().cloned().is_some() {
                     toast(app, ToastKind::Info, "a review is already running");
                     continue;
                 }
-                app.estate().reviewing().set(true);
+                app.estate()
+                    .reviewing()
+                    .set(Some("a pack is being reviewed"));
                 let session = Arc::clone(&session);
                 spawn(async move {
                     review_pack(&session, app, pack, against).await;
-                    app.estate().reviewing().set(false);
+                    app.estate().reviewing().set(None);
                 });
             }
             EstateAction::PlacePrivate => {
-                if app.estate().reviewing().cloned() {
+                if app.estate().reviewing().cloned().is_some() {
                     toast(app, ToastKind::Info, "a review is already running");
                     continue;
                 }
-                app.estate().reviewing().set(true);
+                app.estate()
+                    .reviewing()
+                    .set(Some("a pack is being placed in the preset library"));
                 place_private(&session, app).await;
-                app.estate().reviewing().set(false);
+                app.estate().reviewing().set(None);
             }
             EstateAction::CloseReview => app.estate().review().set(None),
             EstateAction::Packs(op) => {
-                if app.estate().packs_busy().cloned() {
+                if app.estate().packs_busy().cloned().is_some() {
                     toast(app, ToastKind::Info, "a pack command is already running");
                     continue;
                 }
-                app.estate().packs_busy().set(true);
+                app.estate().packs_busy().set(Some(op.in_flight()));
                 let wrote = workload_packs(&session, app, op).await;
-                app.estate().packs_busy().set(false);
+                app.estate().packs_busy().set(None);
                 // a pack the estate uses may read differently now
                 if wrote {
                     reload(&session, app).await;
                 }
             }
             EstateAction::NewPack(id) => {
-                if app.estate().packs_busy().cloned() {
+                if app.estate().packs_busy().cloned().is_some() {
                     toast(app, ToastKind::Info, "a pack command is already running");
                     continue;
                 }
-                app.estate().packs_busy().set(true);
+                app.estate()
+                    .packs_busy()
+                    .set(Some("a pack is being created"));
                 new_pack(&session, app, &id).await;
                 list_local(&session, app).await;
-                app.estate().packs_busy().set(false);
+                app.estate().packs_busy().set(None);
             }
             EstateAction::PackSources(op) => {
-                if app.estate().packs_busy().cloned() {
+                if app.estate().packs_busy().cloned().is_some() {
                     toast(app, ToastKind::Info, "a pack command is already running");
                     continue;
                 }
-                app.estate().packs_busy().set(true);
+                app.estate().packs_busy().set(Some(op.in_flight()));
                 pack_sources(&session, app, op).await;
-                app.estate().packs_busy().set(false);
+                app.estate().packs_busy().set(None);
             }
             EstateAction::CheckSignIn => {
                 if app.estate().sign_in().cloned() == Some(SignIn::Checking) {

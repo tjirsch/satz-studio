@@ -28,7 +28,10 @@ name: ci
 # link; it is the only job that writes, and only to issues. The scheduled run also reads
 # the newest satz release's own files through the grammar and the document layer
 # (scripts/check-newest-satz.sh): the tests read the pinned satz, which a new language
-# form reaches only when the pin moves.
+# form reaches only when the pin moves. And it calls names-gate.yml as the job `names`:
+# the names and the wording checks over the whole tree, once a day, under the same
+# `report` — a pull request and a push to main run names-gate.yml as a workflow of its
+# own, and a release tag has release.yml call it, so the job is the scheduled run's alone.
 #
 # macOS is Apple silicon alone, here and in release.yml (decided 2026-09-18, ADR 0016):
 # nothing in this app is architecture-dependent — the webview and the satz binary are
@@ -176,13 +179,21 @@ jobs:
       - name: build the app
         run: cargo build -p satz-studio --locked
 
+  # The names and the wording checks of the daily run: names-gate.yml, called. On a
+  # schedule it judges the whole tree and the wording and skips its commit range, since
+  # the run adds no commit. Every other event skips this job: names-gate.yml runs for it
+  # on its own trigger, or is called by release.yml.
+  names:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/names-gate.yml
+
   # A scheduled run that failed: an issue with the run's link, or a comment on the one
   # still open under the same title, so a satz release that breaks the app for several
   # days is one issue. Pull requests, pushes, tags and manual runs report in their own
   # checks and skip this job. It asks for `issues: write`, so a workflow that calls this
   # one has to grant that to the calling job, or GitHub refuses the call.
   report:
-    needs: [core, platforms]
+    needs: [core, platforms, names]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     permissions:
@@ -197,7 +208,7 @@ jobs:
           title='The daily CI run against the newest satz release failed'
           body="The scheduled run of \`ci.yml\` on \`main\` failed: $RUN_URL
 
-          It installs the newest satz release, so a failure the day satz releases is the alarm that the app has fallen behind; the answer is a satz-studio patch release."
+          It installs the newest satz release, so a failure of \`core\` or \`platforms\` the day satz releases is the alarm that the app has fallen behind; the answer is a satz-studio patch release. A failure of \`names\` is the names or the wording check refusing something in the tree."
           open=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
             --jq "map(select(.title == \"$title\")) | .[0].number // empty")
           if [ -n "$open" ]; then

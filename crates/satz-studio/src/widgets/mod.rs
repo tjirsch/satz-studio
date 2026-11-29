@@ -1,6 +1,7 @@
 //! The app's own parts: what the component library has no component for, built from
 //! its UI components and arranged in `assets/app.css`. `docs/ui.md` lists them.
 
+mod action_row;
 mod change_dot;
 mod connector_tree;
 mod entry_table;
@@ -16,6 +17,7 @@ mod tree;
 /// rule a view chooses its commit behavior by, and the Decisions view's test reads it.
 pub(crate) mod typed_field;
 
+pub use action_row::{ActionRow, RowRole, activates};
 pub use change_dot::ChangeDot;
 pub use connector_tree::{ConnectorBranch, ConnectorLine, ConnectorTree};
 pub use entry_table::EntryTable;

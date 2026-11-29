@@ -26,7 +26,7 @@ use dioxus_icons::lucide::{
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardDescription, CardHeader};
-use crate::state::{AppStore, AppStoreStoreExt, ToastKind, toast};
+use crate::state::{AppStore, AppStoreStoreExt, EstateStoreStoreExt, ToastKind, toast};
 use crate::views::commands::copy_to_clipboard;
 
 /// What the last `--write` on one card came to, in satz's own words.
@@ -38,6 +38,31 @@ struct Said {
     /// the refusal `--force` answers: satz's key is there with other arguments, and
     /// replacing it is the operator's call
     offer_force: bool,
+}
+
+/// The write of a client's configuration, while it is in flight: the store names the
+/// client, so no second write starts and the estate is not closed under this one
+/// (`close_refusal`). The name is taken back when the guard is dropped — at the end of
+/// the write, and when the view that runs it is left, which drops its task.
+struct Configuring(Store<AppStore>);
+
+impl Configuring {
+    /// Take the store's one place, or the label of the client that holds it.
+    fn begin(app: Store<AppStore>, client: Client) -> Result<Configuring, &'static str> {
+        match app.estate().configuring().cloned() {
+            Some(other) => Err(other),
+            None => {
+                app.estate().configuring().set(Some(client.label()));
+                Ok(Configuring(app))
+            }
+        }
+    }
+}
+
+impl Drop for Configuring {
+    fn drop(&mut self) {
+        self.0.estate().configuring().set(None);
+    }
 }
 
 #[component]
@@ -105,8 +130,21 @@ fn ClientCard(client: Client) -> Element {
             return;
         };
         let allow = app.settings().read().mcp_allow;
+        let writing = match Configuring::begin(app, client) {
+            Ok(writing) => writing,
+            Err(other) => {
+                toast(
+                    app,
+                    ToastKind::Info,
+                    format!("the configuration of {other} is already being written"),
+                );
+                return;
+            }
+        };
         said.set(None);
         spawn(async move {
+            // held to the end of the write, whichever way it ends
+            let _writing = writing;
             let result = mcp_config::run(&open.session.cli, &open.name, client, allow, run).await;
             if let Some(Ok(printed)) = shown.peek().as_ref() {
                 disk.set(Some(read_disk(printed)));
@@ -158,6 +196,8 @@ fn ClientCard(client: Client) -> Element {
         Some(Ok(printed)) => Some(printed.stdout.clone()),
         _ => None,
     };
+    // a configuration is being written — this client's or the other's: no second write
+    let configuring = app.estate().configuring().cloned().is_some();
 
     rsx! {
         Card { class: "agent__card",
@@ -169,7 +209,7 @@ fn ClientCard(client: Client) -> Element {
                 CardDescription { {blurb(client)} }
             }
             CardContent {
-                DiskState { disk: disk(), setting: app.settings().read().mcp_allow.as_arg().to_string(), onreplace: move |_| write.call(Run::Replace) }
+                DiskState { disk: disk(), setting: app.settings().read().mcp_allow.as_arg().to_string(), busy: configuring, onreplace: move |_| write.call(Run::Replace) }
                 match shown() {
                     None => rsx! { p { class: "agent__text", "satz is rendering the configuration…" } },
                     Some(Ok(printed)) => rsx! {
@@ -184,6 +224,7 @@ fn ClientCard(client: Client) -> Element {
                 }
                 div { class: "agent__actions",
                     Button {
+                        disabled: configuring,
                         onclick: move |_| write.call(Run::Write),
                         Cog { size: 16 }
                         "Configure {client.label()}"
@@ -219,6 +260,7 @@ fn ClientCard(client: Client) -> Element {
                             if said.offer_force && !differs {
                                 div { class: "agent__actions",
                                     Button {
+                                        disabled: configuring,
                                         onclick: move |_| write.call(Run::Replace),
                                         SaveAll { size: 16 }
                                         "Replace it"
@@ -246,6 +288,8 @@ fn read_disk(printed: &Printed) -> Result<Written, String> {
 fn DiskState(
     disk: Option<Result<Written, String>>,
     setting: String,
+    /// a configuration is being written: "Replace it" waits
+    busy: bool,
     onreplace: EventHandler<MouseEvent>,
 ) -> Element {
     let Some(disk) = disk else {
@@ -292,7 +336,7 @@ fn DiskState(
                     }
                 }
                 div { class: "agent__actions",
-                    Button { onclick: move |e| onreplace.call(e), SaveAll { size: 16 } "Replace it" }
+                    Button { disabled: busy, onclick: move |e| onreplace.call(e), SaveAll { size: 16 } "Replace it" }
                 }
             }
         },

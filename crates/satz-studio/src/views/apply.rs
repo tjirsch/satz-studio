@@ -34,21 +34,11 @@ use crate::state::{
     AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, SignIn, ToastKind, estate_mode,
     toast,
 };
-use crate::views::commands::{APPLY, APPLY_WORKLOAD, CommandDeck};
+use crate::views::commands::{CommandDeck, apply_steps};
 use satz_studio_core::satz::reports::EstateMode;
 
 /// The command that signs in, as satz's own refusal names it.
 const SIGN_IN: &str = "gcloud auth application-default login";
-
-/// The steps of the walk: an organization's estate's, or those of a workload estate. An
-/// estate whose kind is not known walks the steps every estate has: the bootstrap and the
-/// state's move are an organization's, and are offered once it is known to be one.
-pub fn steps(mode: Option<EstateMode>) -> &'static [&'static str] {
-    match mode {
-        Some(EstateMode::Organization) => APPLY,
-        Some(EstateMode::Workload) | None => APPLY_WORKLOAD,
-    }
-}
 
 /// The state badge of the prerequisites. A workload estate's roles are the organization's
 /// to grant and are not checked (satz's ADR 0101), so what it can lack is an API; an
@@ -297,7 +287,7 @@ pub fn ApplyView() -> Element {
             if let Some(note) = steps_note(mode) {
                 p { class: "view__lead", "{note}" }
             }
-            CommandDeck { key: "{mode:?}", ids: steps(mode).to_vec() }
+            CommandDeck { key: "{mode:?}", ids: apply_steps(mode).to_vec() }
         }
     }
 }
@@ -381,9 +371,9 @@ mod tests {
     /// neither rights nor APIs, and the view says why.
     #[test]
     fn an_estate_of_unknown_kind_is_offered_no_bootstrap_and_no_migration() {
-        assert_eq!(steps(None), steps(Some(EstateMode::Workload)));
+        assert_eq!(apply_steps(None), apply_steps(Some(EstateMode::Workload)));
         for id in ["bootstrap", "bootstrap-check", "migrate"] {
-            assert!(!steps(None).contains(&id), "{id}");
+            assert!(!apply_steps(None).contains(&id), "{id}");
         }
         for declared in [true, false] {
             assert!(prerequisites_badge(None, declared).starts_with("prerequisites"));
@@ -397,8 +387,8 @@ mod tests {
     /// the state's move, in the same order.
     #[test]
     fn a_workload_estate_has_no_bootstrap_and_no_migration() {
-        let workload = steps(Some(EstateMode::Workload));
-        let organization = steps(Some(EstateMode::Organization));
+        let workload = apply_steps(Some(EstateMode::Workload));
+        let organization = apply_steps(Some(EstateMode::Organization));
         for id in ["bootstrap", "bootstrap-check", "migrate"] {
             assert!(
                 organization.contains(&id) && !workload.contains(&id),
