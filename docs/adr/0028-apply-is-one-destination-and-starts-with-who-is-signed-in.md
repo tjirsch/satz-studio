@@ -1,6 +1,6 @@
 # 0028 — Apply is one destination, and it starts with who is signed in
 
-- **Status:** accepted; the path's steps amended by [ADR 0029](0029-presets-and-packs-are-two-destinations.md) (Packs), [ADR 0035](0035-security-is-a-destination-of-hints-on-the-estates-own-resources.md) (Security) and [ADR 0037](0037-estate-is-a-step-of-the-path-before-apply.md) (Estate is a step, before Apply) — the steps are the primary destinations in the sidebar's order
+- **Status:** accepted; the path's steps amended by [ADR 0029](0029-presets-and-packs-are-two-destinations.md) (Packs), [ADR 0035](0035-security-is-a-destination-of-hints-on-the-estates-own-resources.md) (Security) and [ADR 0037](0037-estate-is-a-step-of-the-path-before-apply.md) (Estate is a step, before Apply) — the steps are the primary destinations in the sidebar's order; the layout under the sign-in card amended by [ADR 0043](0043-apply-is-the-workflows-phases-each-a-card-with-its-commands.md) (one card per phase, each with its commands)
 - **Date:** 2026-11-18
 - **Deciders:** the maintainer
 

@@ -1,8 +1,12 @@
 //! The Apply destination: the estate's way to the organization, in the order it is
-//! walked. Who runs it — the sign-in check, `satz_whoami` — then what state it is in,
-//! then the steps: the checks that go further than the transpile every reload runs, the
-//! bootstrap, the HCL code, its directory, the plan and the apply
-//! ([ADR 0028](../../../../docs/adr/0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md)).
+//! walked. Who runs it — the sign-in check, `satz_whoami` — then the phases of the work,
+//! one card each, in order ([`PHASES`]): the check, the bootstrap, the HCL code and its
+//! folder, the plan and the apply, the state's move. A phase's card says what it is for
+//! and when it is needed, what the app knows of its state, and — where the app knows that
+//! the phase before it is not done — what comes first; under that, each of its commands
+//! with its fields, the command line they build and its button
+//! ([ADR 0028](../../../../docs/adr/0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md),
+//! [ADR 0043](../../../../docs/adr/0043-apply-is-the-workflows-phases-each-a-card-with-its-commands.md)).
 //!
 //! `transpile`, `hcl-init` and `plan` run in the app. The three that change a live
 //! organization run in your terminal: `apply` because the tool's approval prompt is the
@@ -11,35 +15,280 @@
 //! ([ADR 0006](../../../../docs/adr/0006-apply-and-bootstrap-run-in-the-users-terminal.md),
 //! [ADR 0012](../../../../docs/adr/0012-migrate-hands-off-to-the-terminal.md)).
 //!
-//! `update-prerequisites` is the one entry here that can WRITE. The deck runs it
+//! `update-prerequisites` is the one command here that can WRITE. Its row runs it
 //! `--report-only`, because a command cannot rewrite the estate under the window; the
-//! writing run is its own button, which goes through satz's own writer under the
-//! estate's write lock and is followed by a reload, like every other write.
+//! writing run is the Check card's own button, which goes through satz's own writer under
+//! the estate's write lock and is followed by a reload, like every other write.
+
+use std::collections::HashMap;
+use std::path::Path;
 
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{
+    ChevronDown, ChevronUp, CircleAlert, CircleArrowRight, CircleCheck, CircleDashed, CircleUser,
+    FolderCog, LogIn, NotebookPen, RefreshCw, UserX,
+};
 use satz_studio_core::agent;
 use satz_studio_core::diag::Severity;
-use satz_studio_core::satz::reports::WhoamiReport;
-
-use dioxus_icons::lucide::{
-    CircleAlert, CircleCheck, CircleDashed, CircleUser, FolderCog, LogIn, NotebookPen, RefreshCw,
-    ShieldUser, UserX,
-};
+use satz_studio_core::estate::HclState;
+use satz_studio_core::satz::reports::{EstateMode, WhoamiReport};
 
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
-use crate::components::card::{Card, CardContent, CardHeader};
+use crate::components::card::{Card, CardContent, CardDescription, CardHeader};
+use crate::components::collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger};
 use crate::components::progress::Progress;
 use crate::state::{
-    AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, Running, SignIn, ToastKind,
-    estate_mode, estate_writes, is_running, start, toast,
+    AppStore, AppStoreStoreExt, CommandOutcome, EstateAction, EstateStoreStoreExt, Running, SignIn,
+    ToastKind, command_line, estate_mode, estate_writes, is_running, start, toast,
 };
-use crate::views::commands::{CommandDeck, apply_steps};
-use crate::widgets::CommandButton;
-use satz_studio_core::satz::reports::EstateMode;
+use crate::views::commands::{CommandLog, CommandRow, apply_steps, spec_of};
+use crate::widgets::{CommandButton, Tip};
 
 /// The command that signs in, as satz's own refusal names it.
 const SIGN_IN: &str = "gcloud auth application-default login";
+
+/// The phases of the way to the organization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PhaseId {
+    Check,
+    Bootstrap,
+    Transpile,
+    Plan,
+    Move,
+}
+
+/// One phase: its title, the sentence that says what it is for and when it is needed,
+/// and its commands in the order they run, each with the line that says what it does.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Phase {
+    pub id: PhaseId,
+    pub title: &'static str,
+    pub purpose: &'static str,
+    pub commands: &'static [(&'static str, &'static str)],
+}
+
+/// Every phase, in the order the work walks them. Which of them an estate is offered is
+/// [`phases`]; their commands, one after the other, are the steps of `APPLY` in its order.
+pub const PHASES: &[Phase] = &[
+    Phase {
+        id: PhaseId::Check,
+        title: "Check",
+        purpose: "Whether the estate transpiles and declares the roles and APIs it needs — first, and after every change.",
+        commands: &[
+            (
+                "transpile-check",
+                "Transpiles the estate in memory and writes nothing: it transpiles, or the error says why.",
+            ),
+            (
+                "update-prerequisites",
+                "Lists the prerequisites the estate needs and does not declare yet; nothing is written.",
+            ),
+        ],
+    },
+    Phase {
+        id: PhaseId::Bootstrap,
+        title: "Bootstrap",
+        purpose: "The one-time first setup of the organization, done as you with your own rights — once, for the organization's estate, before its first apply.",
+        commands: &[
+            (
+                "bootstrap-check",
+                "Shows what the bootstrap would create, who you are signed in as and the prerequisites; it creates nothing.",
+            ),
+            (
+                "bootstrap",
+                "Creates the folder, the infrastructure project, the billing link, the core APIs and the state bucket, as you — runs in your terminal.",
+            ),
+        ],
+    },
+    Phase {
+        id: PhaseId::Transpile,
+        title: "Transpile and initialize",
+        purpose: "Writes the HCL code and prepares its folder for OpenTofu — after every change to the estate.",
+        commands: &[
+            (
+                "transpile",
+                "Writes the HCL code from the estate into the hcl folder.",
+            ),
+            (
+                "hcl-init",
+                "Runs OpenTofu's init in the hcl folder: it fetches the providers and connects to the state.",
+            ),
+        ],
+    },
+    Phase {
+        id: PhaseId::Plan,
+        title: "Plan and apply",
+        purpose: "Shows what would change in the cloud, then carries it out — after every change, once the HCL code is written and initialized.",
+        commands: &[
+            (
+                "plan",
+                "Lists what an apply would create, change or delete; nothing changes.",
+            ),
+            (
+                "apply",
+                "Applies the changes — runs in your terminal, where OpenTofu asks for approval.",
+            ),
+        ],
+    },
+    Phase {
+        id: PhaseId::Move,
+        title: "Move the state",
+        purpose: "Moves the state between this computer and the state bucket — once, for the organization's estate, after the bootstrap.",
+        commands: &[(
+            "migrate",
+            "Binds deployment_mode in the estate, transpiles again and copies the state to the other backend — runs in your terminal.",
+        )],
+    },
+];
+
+/// The phases an estate of `mode` is offered, in order: those whose commands are its
+/// steps ([`apply_steps`], the rule the palette reads too). A workload estate, and one
+/// whose kind is not known, walk without the bootstrap and the state's move.
+pub fn phases(mode: Option<EstateMode>) -> Vec<&'static Phase> {
+    let steps = apply_steps(mode);
+    PHASES
+        .iter()
+        .filter(|p| p.commands.iter().all(|(id, _)| steps.contains(id)))
+        .collect()
+}
+
+/// What the app knows of the estate's way, read from the store and nothing run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts<'a> {
+    pub mode: Option<EstateMode>,
+    /// the reload's transpile found no error
+    pub transpiles: bool,
+    /// the reload's transpile found no prerequisite missing
+    pub prerequisites_declared: bool,
+    pub hcl: HclState,
+    /// `deployment_mode` as the estate bound it when it was opened
+    pub deployment_mode: Option<&'a str>,
+    /// how the last `plan` the log holds ended, if the log holds one
+    pub last_plan: Option<bool>,
+}
+
+/// How a status reads: done, not done yet, or an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Done,
+    Open,
+    Error,
+}
+
+/// What a phase's card says of its state: one badge per fact the app knows, nothing for
+/// what it does not — the bootstrap leaves no trace the app reads, and a plan none
+/// before the log holds one.
+pub fn status(phase: PhaseId, facts: &Facts) -> Vec<(Tone, String)> {
+    let done = |yes: bool| if yes { Tone::Done } else { Tone::Open };
+    let said = |tone: Tone, text: &str| (tone, text.to_string());
+    match phase {
+        PhaseId::Check => vec![
+            if facts.transpiles {
+                said(Tone::Done, "transpiles")
+            } else {
+                said(Tone::Error, "does not transpile")
+            },
+            said(
+                done(facts.prerequisites_declared),
+                prerequisites_badge(facts.mode, facts.prerequisites_declared),
+            ),
+        ],
+        PhaseId::Bootstrap => vec![],
+        PhaseId::Transpile => vec![
+            said(
+                done(facts.hcl.transpiled),
+                if facts.hcl.transpiled {
+                    "main.tf written"
+                } else {
+                    "not transpiled"
+                },
+            ),
+            said(
+                done(facts.hcl.initialised),
+                if facts.hcl.initialised {
+                    "initialized"
+                } else {
+                    "not initialized"
+                },
+            ),
+        ],
+        PhaseId::Plan => match facts.last_plan {
+            Some(true) => vec![said(Tone::Done, "the last plan ran without error")],
+            Some(false) => vec![said(Tone::Error, "the last plan failed")],
+            None => vec![],
+        },
+        PhaseId::Move => match facts.deployment_mode {
+            Some("cloud") => vec![said(Tone::Done, "state in the state bucket")],
+            // satz takes local mode when the estate binds none
+            Some("local") | None => vec![said(Tone::Open, "state on this computer")],
+            Some(_) => vec![],
+        },
+    }
+}
+
+/// What comes first, where the app knows that the phase before this one is not done: an
+/// estate that does not transpile writes no HCL code, and a plan needs the HCL code
+/// written and initialized. Nothing where the app does not know.
+pub fn next_hint(phase: PhaseId, facts: &Facts) -> Option<&'static str> {
+    match phase {
+        PhaseId::Transpile if !facts.transpiles => {
+            Some("Fix the errors first: the estate does not transpile, and Messages says why.")
+        }
+        PhaseId::Plan if !facts.hcl.transpiled => {
+            Some("Transpile first: the hcl folder holds no main.tf yet.")
+        }
+        PhaseId::Plan if !facts.hcl.initialised => {
+            Some("Initialize first: hcl-init has not run in the hcl folder.")
+        }
+        _ => None,
+    }
+}
+
+/// How the last `plan` the log holds ended: `Some(ok)` when the log's command is `satz
+/// --config <dir> plan …` and it has ended; `None` when the log holds another command or
+/// none, or the plan still runs.
+pub fn last_plan(
+    dir: &Path,
+    last_command: Option<&str>,
+    outcome: Option<&CommandOutcome>,
+) -> Option<bool> {
+    let plan = command_line(dir, &["plan".to_string()]);
+    let last = last_command?;
+    let is_plan = last == plan || last.starts_with(&format!("{plan} "));
+    if is_plan { outcome.map(|o| o.ok) } else { None }
+}
+
+/// Whether the sign-in card opens on its lines: when it needs attention — nobody is
+/// signed in, or somebody is and the estate cannot run — and closed on its headline
+/// otherwise.
+pub fn sign_in_open(sign_in: Option<&SignIn>) -> bool {
+    sign_in_headline(sign_in).1
+}
+
+/// Which of the `shown` phases open on their commands, by default: one whose status
+/// says it failed, and the first one whose status says it is not done. A phase the app
+/// knows nothing of says neither. When nothing points at a phase, Check is open.
+pub fn opened(shown: &[&Phase], facts: &Facts) -> Vec<bool> {
+    let said: Vec<Vec<Tone>> = shown
+        .iter()
+        .map(|p| status(p.id, facts).into_iter().map(|(t, _)| t).collect())
+        .collect();
+    let first = said
+        .iter()
+        .position(|tones| tones.iter().any(|t| *t != Tone::Done));
+    let mut open: Vec<bool> = said
+        .iter()
+        .enumerate()
+        .map(|(i, tones)| tones.contains(&Tone::Error) || Some(i) == first)
+        .collect();
+    if !open.contains(&true)
+        && let Some(check) = shown.iter().position(|p| p.id == PhaseId::Check)
+    {
+        open[check] = true;
+    }
+    open
+}
 
 /// The state badge of the prerequisites. A workload estate's roles are the organization's
 /// to grant and are not checked (satz's ADR 0101), so what it can lack is an API; an
@@ -55,8 +304,8 @@ pub fn prerequisites_badge(mode: Option<EstateMode>, declared: bool) -> &'static
     }
 }
 
-/// What Apply says above its steps about the ones it does not offer; nothing for an
-/// organization's estate, which is offered every step.
+/// What Apply says above its phases about the ones it does not offer; nothing for an
+/// organization's estate, which is offered every phase.
 pub fn steps_note(mode: Option<EstateMode>) -> Option<&'static str> {
     match mode {
         Some(EstateMode::Organization) => None,
@@ -148,6 +397,11 @@ pub fn ApplyView() -> Element {
     let diagnostics = app.estate().diagnostics().cloned();
     let loading = app.estate().loading().cloned();
     let sign_in = app.estate().sign_in().cloned();
+    let last_command = app.estate().last_command().cloned();
+    let outcome = app.estate().outcome().cloned();
+    // what the operator opened or closed; a card nobody toggled follows its default
+    let mut signin_choice = use_signal(|| None::<bool>);
+    let mut phase_choice = use_signal(HashMap::<PhaseId, bool>::new);
     // asked once per estate when the destination is entered, never at open: the check
     // mints a token, which is a network call
     use_effect(move || {
@@ -158,8 +412,7 @@ pub fn ApplyView() -> Element {
     let Some(open) = open else {
         return rsx! {};
     };
-    let dir = open.session.dir.hcl_dir();
-    let compiles = !diagnostics.iter().any(|d| d.severity == Severity::Error);
+    let dir = open.session.dir.hcl_dir().display().to_string();
     let prerequisites: Vec<String> = diagnostics
         .iter()
         .filter(|d| d.kind.as_deref() == Some("prerequisites") && d.severity != Severity::Info)
@@ -168,118 +421,95 @@ pub fn ApplyView() -> Element {
     let (headline, failed) = sign_in_headline(sign_in.as_ref());
     let mode = estate_mode(app);
     let workload = mode == Some(EstateMode::Workload);
+    let facts = Facts {
+        mode,
+        transpiles: !diagnostics.iter().any(|d| d.severity == Severity::Error),
+        prerequisites_declared: prerequisites.is_empty(),
+        hcl,
+        deployment_mode: open.deployment_mode.as_deref(),
+        last_plan: last_plan(&open.dir, last_command.as_deref(), outcome.as_ref()),
+    };
+
+    let shown = phases(mode);
+    let open_by_default = opened(&shown, &facts);
+    let signin_open = signin_choice().unwrap_or(sign_in_open(sign_in.as_ref()));
 
     rsx! {
         div { class: "view apply",
             h1 { class: "view__title", "Apply" }
-            p { class: "view__lead", "The estate's way to the organization: who runs it, what state it is in, and the steps in the order they are walked." }
-
-            Card { class: "apply__signin",
-                CardHeader {
-                    header { class: "apply__head",
-                        if failed { UserX { size: 22 } } else { CircleUser { size: 22 } }
-                        h2 { class: "apply__title", class: if failed { "apply__title--error" }, "{headline}" }
-                        span { class: "grow" }
-                        CommandButton {
-                            variant: ButtonVariant::Ghost,
-                            running: sign_in == Some(SignIn::Checking),
-                            icon: rsx! { RefreshCw { size: 16 } },
-                            onclick: move |_| handle.send(EstateAction::CheckSignIn),
-                            "Check again"
-                        }
-                    }
-                }
-                CardContent {
-                    match &sign_in {
-                        None | Some(SignIn::Checking) => rsx! { Progress { value: None::<f64>, "aria-label": "working" } },
-                        Some(SignIn::Refused(text)) => rsx! {
-                            p { class: "apply__line apply__line--error", "{text}" }
-                            p { class: "apply__note",
-                                "The steps that call Google will fail until you are signed in. \"Sign in\" runs "
-                                code { "{SIGN_IN}" }
-                                " in your terminal, which opens the browser; when it has finished, \"Check again\"."
-                            }
-                            div { class: "apply__actions",
-                                Button {
-                                    onclick: {
-                                        let dir = open.dir.clone();
-                                        move |_| match agent::start(SIGN_IN, &dir) {
-                                            Ok(_) => toast(app, ToastKind::Info, format!("{SIGN_IN} started in your terminal")),
-                                            Err(e) => toast(app, ToastKind::Error, e.to_string()),
-                                        }
-                                    },
-                                    LogIn { size: 16 }
-                                    "Sign in"
-                                }
-                            }
-                        },
-                        Some(SignIn::Known(report)) => rsx! {
-                            for (i, (line, ok)) in sign_in_lines(report).into_iter().enumerate() {
-                                p { key: "{i}", class: "apply__line", class: if !ok { "apply__line--error" },
-                                    if ok { CircleCheck { size: 18 } } else { CircleAlert { size: 18 } }
-                                    "{line}"
-                                }
-                            }
-                            if let Some(note) = &report.note {
-                                p { class: "apply__note", "{note}" }
-                            }
-                        },
-                    }
-                }
-            }
+            p { class: "view__lead", "The estate's way to the organization: who runs it, then its phases in the order they are walked, each with its commands." }
 
             Card {
-                CardContent { class: "apply__state",
-                    FolderCog { size: 22 }
-                    code { class: "apply__dir", "{dir.display()}" }
-                    span { class: "grow" }
-                    Badge { variant: if compiles { BadgeVariant::Outline } else { BadgeVariant::Destructive },
-                        if compiles { CircleCheck { size: 12 } } else { CircleAlert { size: 12 } }
-                        if compiles { "transpiles" } else { "does not transpile" }
-                    }
-                    Badge { variant: BadgeVariant::Outline,
-                        if prerequisites.is_empty() { CircleCheck { size: 12 } } else { CircleDashed { size: 12 } }
-                        "{prerequisites_badge(mode, prerequisites.is_empty())}"
-                    }
-                    Badge { variant: BadgeVariant::Outline,
-                        if hcl.transpiled { CircleCheck { size: 12 } } else { CircleDashed { size: 12 } }
-                        if hcl.transpiled { "main.tf written" } else { "not transpiled" }
-                    }
-                    Badge { variant: BadgeVariant::Outline,
-                        if hcl.initialised { CircleCheck { size: 12 } } else { CircleDashed { size: 12 } }
-                        if hcl.initialised { "initialized" } else { "not initialized" }
-                    }
-                }
-            }
-
-            if !prerequisites.is_empty() {
-                Card { class: "apply__prerequisites",
+                Collapsible {
+                    class: "apply__phase",
+                    open: signin_open,
+                    on_open_change: move |now: bool| signin_choice.set(Some(now)),
                     CardHeader {
                         header { class: "apply__head",
-                            ShieldUser { size: 22 }
-                            h2 { class: "apply__title",
-                                if workload { "An API is not declared" } else { "The prerequisites are not declared" }
+                            if failed { UserX { size: 22 } } else { CircleUser { size: 22 } }
+                            div { class: "apply__toggle", CollapsibleTrigger {
+                                r#as: {
+                                    let headline = headline.clone();
+                                    move |mut trigger: Vec<Attribute>| {
+                                        let title = if signin_open { "Hide what the sign-in check found" } else { "Show what the sign-in check found" };
+                                        trigger.push(Attribute::new("title", title, None, false));
+                                        rsx! {
+                                            Button {
+                                                variant: ButtonVariant::Ghost,
+                                                attributes: trigger,
+                                                span { class: "apply__title", class: if failed { "apply__title--error" }, "{headline}" }
+                                                if signin_open { ChevronUp { size: 16 } } else { ChevronDown { size: 16 } }
+                                            }
+                                        }
+                                    }
+                                },
+                            } }
+                            span { class: "grow" }
+                            CommandButton {
+                                variant: ButtonVariant::Ghost,
+                                running: sign_in == Some(SignIn::Checking),
+                                icon: rsx! { RefreshCw { size: 16 } },
+                                onclick: move |_| handle.send(EstateAction::CheckSignIn),
+                                "Check again"
                             }
                         }
                     }
-                    CardContent {
-                        for (i, message) in prerequisites.iter().enumerate() {
-                            p { key: "{i}", class: "apply__finding", "{message}" }
-                        }
-                        if mode.is_none() {
-                            p { class: "apply__note", "Writing them puts what satz works out offline, from the resource types this estate transpiles to, into the estate file; the write goes through the same check and rollback as an answer." }
-                        } else if workload {
-                            p { class: "apply__note", "Writing them declares each API on the project of this estate's own that its calls are billed to, in the estate file. The roles are the organization's to grant and are not written here: the Overview's \"Needed roles\" lists them. satz works the APIs out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
-                        } else {
-                            p { class: "apply__note", "Writing them binds the roles on the estate account and each API on the project its calls are billed to — the infrastructure project, or the project a resource sits inside — in the estate file; an API for a project a pack declares is named, not written. satz works both out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
-                        }
-                        div { class: "apply__actions",
-                            CommandButton {
-                                running: is_running(app, &Running::Prerequisites),
-                                disabled: loading || estate_writes(app),
-                                icon: rsx! { NotebookPen { size: 16 } },
-                                onclick: move |_| start(app, handle, EstateAction::WritePrerequisites),
-                                "Write them into the estate"
+                    CollapsibleContent {
+                        CardContent {
+                            match &sign_in {
+                                None | Some(SignIn::Checking) => rsx! { Progress { value: None::<f64>, "aria-label": "working" } },
+                                Some(SignIn::Refused(text)) => rsx! {
+                                    p { class: "apply__line apply__line--error", "{text}" }
+                                    p { class: "apply__note",
+                                        "The steps that call Google will fail until you are signed in. \"Sign in\" runs "
+                                        code { "{SIGN_IN}" }
+                                        " in your terminal, which opens the browser; when it has finished, \"Check again\"."
+                                    }
+                                    div { class: "apply__actions",
+                                        Button {
+                                            onclick: {
+                                                let dir = open.dir.clone();
+                                                move |_| match agent::start(SIGN_IN, &dir) {
+                                                    Ok(_) => toast(app, ToastKind::Info, format!("{SIGN_IN} started in your terminal")),
+                                                    Err(e) => toast(app, ToastKind::Error, e.to_string()),
+                                                }
+                                            },
+                                            LogIn { size: 16 }
+                                            "Sign in"
+                                        }
+                                    }
+                                },
+                                Some(SignIn::Known(report)) => rsx! {
+                                    for (i, (line, ok)) in sign_in_lines(report).into_iter().enumerate() {
+                                        p { key: "{i}", class: "apply__line", class: if !ok { "apply__line--error" },
+                                            if ok { CircleCheck { size: 18 } } else { CircleAlert { size: 18 } }
+                                            "{line}"
+                                        }
+                                    }
+                                    if let Some(note) = &report.note {
+                                        p { class: "apply__note", "{note}" }
+                                    }
+                                },
                             }
                         }
                     }
@@ -289,7 +519,98 @@ pub fn ApplyView() -> Element {
             if let Some(note) = steps_note(mode) {
                 p { class: "view__lead", "{note}" }
             }
-            CommandDeck { key: "{mode:?}", ids: apply_steps(mode).to_vec() }
+
+            for (i, phase) in shown.iter().copied().enumerate() {
+                {
+                    let id = phase.id;
+                    let is_open = phase_choice().get(&id).copied().unwrap_or(open_by_default[i]);
+                    let said = status(id, &facts);
+                    rsx! {
+                        Card { key: "{phase.title}",
+                            Collapsible {
+                                class: "apply__phase",
+                                open: is_open,
+                                on_open_change: move |now: bool| { phase_choice.write().insert(id, now); },
+                                CardHeader {
+                                    div { class: "apply__phase-head",
+                                        div { class: "apply__toggle", CollapsibleTrigger {
+                                            r#as: move |mut trigger: Vec<Attribute>| {
+                                                let title = if is_open { format!("Hide {}", phase.title) } else { format!("Show {}", phase.title) };
+                                                trigger.push(Attribute::new("title", title, None, false));
+                                                rsx! {
+                                                    Button {
+                                                        variant: ButtonVariant::Ghost,
+                                                        attributes: trigger,
+                                                        span { class: "apply__title", "{i + 1} · {phase.title}" }
+                                                        if is_open { ChevronUp { size: 16 } } else { ChevronDown { size: 16 } }
+                                                    }
+                                                }
+                                            },
+                                        } }
+                                        for (tone, text) in said {
+                                            Badge { key: "{text}", variant: if tone == Tone::Error { BadgeVariant::Destructive } else { BadgeVariant::Outline },
+                                                match tone {
+                                                    Tone::Done => rsx! { CircleCheck { size: 12 } },
+                                                    Tone::Open => rsx! { CircleDashed { size: 12 } },
+                                                    Tone::Error => rsx! { CircleAlert { size: 12 } },
+                                                }
+                                                "{text}"
+                                            }
+                                        }
+                                    }
+                                    if let Some(hint) = next_hint(id, &facts) {
+                                        p { class: "apply__next", CircleArrowRight { size: 16 } "{hint}" }
+                                    }
+                                }
+                                CollapsibleContent {
+                                    CardContent {
+                                        CardDescription { "{phase.purpose}" }
+                                        if id == PhaseId::Transpile {
+                                            div { class: "apply__hcl",
+                                                FolderCog { size: 18 }
+                                                Tip { text: dir.clone(), code { class: "apply__dir", "{dir}" } }
+                                            }
+                                        }
+                                        if id == PhaseId::Check && !prerequisites.is_empty() {
+                                            div { class: "apply__prerequisites",
+                                                p { class: "apply__title",
+                                                    if workload { "An API is not declared" } else { "The prerequisites are not declared" }
+                                                }
+                                                for (i, message) in prerequisites.iter().enumerate() {
+                                                    p { key: "{i}", class: "apply__finding", "{message}" }
+                                                }
+                                                if mode.is_none() {
+                                                    p { class: "apply__note", "Writing them puts what satz works out offline, from the resource types this estate transpiles to, into the estate file; the write goes through the same check and rollback as an answer." }
+                                                } else if workload {
+                                                    p { class: "apply__note", "Writing them declares each API on the project of this estate's own that its calls are billed to, in the estate file. The roles are the organization's to grant and are not written here: the Overview's \"Needed roles\" lists them. satz works the APIs out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
+                                                } else {
+                                                    p { class: "apply__note", "Writing them binds the roles on the estate account and each API on the project its calls are billed to — the infrastructure project, or the project a resource sits inside — in the estate file; an API for a project a pack declares is named, not written. satz works both out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
+                                                }
+                                                div { class: "apply__actions",
+                                                    CommandButton {
+                                                        running: is_running(app, &Running::Prerequisites),
+                                                        disabled: loading || estate_writes(app),
+                                                        icon: rsx! { NotebookPen { size: 16 } },
+                                                        onclick: move |_| start(app, handle, EstateAction::WritePrerequisites),
+                                                        "Write them into the estate"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        for (cmd, summary) in phase.commands.iter().copied() {
+                                            if let Some(spec) = spec_of(cmd) {
+                                                CommandRow { key: "{cmd}", spec, summary }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            CommandLog {}
         }
     }
 }
@@ -297,9 +618,11 @@ pub fn ApplyView() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::commands::{action_of, defaults, prepare};
     use satz_studio_core::satz::reports::{
         WhoamiCredential, WhoamiEstate, WhoamiPermissions, WhoamiQuotaProject,
     };
+    use std::collections::BTreeMap;
 
     fn report() -> WhoamiReport {
         WhoamiReport {
@@ -331,6 +654,26 @@ mod tests {
         }
     }
 
+    /// An estate with nothing done yet and nothing known of its state.
+    fn facts() -> Facts<'static> {
+        Facts {
+            mode: Some(EstateMode::Organization),
+            transpiles: true,
+            prerequisites_declared: true,
+            hcl: HclState::default(),
+            deployment_mode: None,
+            last_plan: None,
+        }
+    }
+
+    fn ids(mode: Option<EstateMode>) -> Vec<PhaseId> {
+        phases(mode).iter().map(|p| p.id).collect()
+    }
+
+    fn texts(phase: PhaseId, facts: &Facts) -> Vec<String> {
+        status(phase, facts).into_iter().map(|(_, t)| t).collect()
+    }
+
     /// The card's first line says who is signed in, that nobody is, or that somebody is
     /// and the estate still cannot run.
     #[test]
@@ -356,53 +699,351 @@ mod tests {
         );
     }
 
-    /// A workload estate's badge speaks of APIs alone: its roles are the organization's
-    /// to grant and are never declared in it.
+    /// An organization's estate walks all five phases; a workload estate, and one whose
+    /// kind is not known, walk the three every estate has, under a sentence saying why.
     #[test]
-    fn a_workload_estates_badge_names_no_rights() {
-        for declared in [true, false] {
-            assert!(prerequisites_badge(Some(EstateMode::Workload), declared).starts_with("APIs"));
-            assert!(
-                prerequisites_badge(Some(EstateMode::Organization), declared).starts_with("rights")
-            );
-        }
-    }
-
-    /// An estate whose kind is not known is taken for neither kind: it walks the steps
-    /// every estate has, without the bootstrap and the state's move, its badge names
-    /// neither rights nor APIs, and the view says why.
-    #[test]
-    fn an_estate_of_unknown_kind_is_offered_no_bootstrap_and_no_migration() {
-        assert_eq!(apply_steps(None), apply_steps(Some(EstateMode::Workload)));
-        for id in ["bootstrap", "bootstrap-check", "migrate"] {
-            assert!(!apply_steps(None).contains(&id), "{id}");
-        }
-        for declared in [true, false] {
-            assert!(prerequisites_badge(None, declared).starts_with("prerequisites"));
-        }
+    fn the_phases_follow_the_kind_of_the_estate() {
+        use PhaseId::*;
+        assert_eq!(
+            ids(Some(EstateMode::Organization)),
+            [Check, Bootstrap, Transpile, Plan, Move]
+        );
+        assert_eq!(ids(Some(EstateMode::Workload)), [Check, Transpile, Plan]);
+        assert_eq!(ids(None), [Check, Transpile, Plan]);
         assert!(steps_note(None).unwrap().contains("not known"));
         assert!(steps_note(Some(EstateMode::Workload)).is_some());
         assert_eq!(steps_note(Some(EstateMode::Organization)), None);
     }
 
-    /// A workload estate walks the organization's steps without the bootstrap and without
-    /// the state's move, in the same order.
+    /// Each phase holds its own commands, and the phases an estate is offered hold its
+    /// steps, in the order they are walked — the commands the palette offers it too.
     #[test]
-    fn a_workload_estate_has_no_bootstrap_and_no_migration() {
-        let workload = apply_steps(Some(EstateMode::Workload));
-        let organization = apply_steps(Some(EstateMode::Organization));
-        for id in ["bootstrap", "bootstrap-check", "migrate"] {
+    fn each_phase_holds_its_commands_and_together_they_are_the_steps() {
+        let of = |id: PhaseId| -> Vec<&str> {
+            PHASES
+                .iter()
+                .find(|p| p.id == id)
+                .unwrap()
+                .commands
+                .iter()
+                .map(|(c, _)| *c)
+                .collect()
+        };
+        assert_eq!(
+            of(PhaseId::Check),
+            ["transpile-check", "update-prerequisites"]
+        );
+        assert_eq!(of(PhaseId::Bootstrap), ["bootstrap-check", "bootstrap"]);
+        assert_eq!(of(PhaseId::Transpile), ["transpile", "hcl-init"]);
+        assert_eq!(of(PhaseId::Plan), ["plan", "apply"]);
+        assert_eq!(of(PhaseId::Move), ["migrate"]);
+        for mode in [
+            Some(EstateMode::Organization),
+            Some(EstateMode::Workload),
+            None,
+        ] {
+            let walked: Vec<&str> = phases(mode)
+                .iter()
+                .flat_map(|p| p.commands.iter().map(|(c, _)| *c))
+                .collect();
+            assert_eq!(walked, apply_steps(mode), "{mode:?}");
+        }
+        for phase in PHASES {
+            for (id, summary) in phase.commands {
+                assert!(spec_of(id).is_some(), "{id}");
+                assert!(summary.ends_with('.'), "{id}: {summary}");
+            }
+        }
+    }
+
+    /// The external commands say so in their line: they run in your terminal.
+    #[test]
+    fn a_command_of_the_terminal_says_so_in_its_line() {
+        for phase in PHASES {
+            for (id, summary) in phase.commands {
+                assert_eq!(
+                    spec_of(id).unwrap().external,
+                    summary.contains("runs in your terminal"),
+                    "{id}"
+                );
+            }
+        }
+    }
+
+    /// A workload estate's badge speaks of APIs alone: its roles are the organization's
+    /// to grant and are never declared in it; an estate of unknown kind names neither.
+    #[test]
+    fn the_check_says_whether_it_transpiles_and_what_is_declared() {
+        let f = facts();
+        assert_eq!(
+            status(PhaseId::Check, &f),
+            [
+                (Tone::Done, "transpiles".to_string()),
+                (Tone::Done, "rights declared".to_string())
+            ]
+        );
+        let broken = Facts {
+            transpiles: false,
+            prerequisites_declared: false,
+            mode: Some(EstateMode::Workload),
+            ..facts()
+        };
+        assert_eq!(
+            status(PhaseId::Check, &broken),
+            [
+                (Tone::Error, "does not transpile".to_string()),
+                (Tone::Open, "APIs not declared".to_string())
+            ]
+        );
+        for declared in [true, false] {
+            assert!(prerequisites_badge(Some(EstateMode::Workload), declared).starts_with("APIs"));
             assert!(
-                organization.contains(&id) && !workload.contains(&id),
+                prerequisites_badge(Some(EstateMode::Organization), declared).starts_with("rights")
+            );
+            assert!(prerequisites_badge(None, declared).starts_with("prerequisites"));
+        }
+    }
+
+    /// Each status is a fact the app holds, and a phase it knows nothing of says nothing.
+    #[test]
+    fn the_status_of_each_phase_is_what_the_app_knows() {
+        let mut f = facts();
+        assert_eq!(
+            texts(PhaseId::Transpile, &f),
+            ["not transpiled", "not initialized"]
+        );
+        f.hcl = HclState {
+            transpiled: true,
+            initialised: true,
+        };
+        assert_eq!(
+            texts(PhaseId::Transpile, &f),
+            ["main.tf written", "initialized"]
+        );
+        assert!(status(PhaseId::Bootstrap, &f).is_empty());
+        assert!(status(PhaseId::Plan, &f).is_empty());
+        f.last_plan = Some(true);
+        assert_eq!(
+            texts(PhaseId::Plan, &f),
+            ["the last plan ran without error"]
+        );
+        f.last_plan = Some(false);
+        assert_eq!(
+            status(PhaseId::Plan, &f),
+            [(Tone::Error, "the last plan failed".to_string())]
+        );
+        assert_eq!(texts(PhaseId::Move, &f), ["state on this computer"]);
+        f.deployment_mode = Some("local");
+        assert_eq!(texts(PhaseId::Move, &f), ["state on this computer"]);
+        f.deployment_mode = Some("cloud");
+        assert_eq!(texts(PhaseId::Move, &f), ["state in the state bucket"]);
+        f.deployment_mode = Some("elsewhere");
+        assert!(status(PhaseId::Move, &f).is_empty());
+    }
+
+    /// A hint names what comes first only where the app knows the phase before is not
+    /// done: no HCL code without a transpiling estate, no plan without the HCL code
+    /// written and initialized.
+    #[test]
+    fn a_hint_names_what_comes_first() {
+        let mut f = facts();
+        assert_eq!(
+            next_hint(PhaseId::Plan, &f),
+            Some("Transpile first: the hcl folder holds no main.tf yet.")
+        );
+        f.hcl.transpiled = true;
+        assert_eq!(
+            next_hint(PhaseId::Plan, &f),
+            Some("Initialize first: hcl-init has not run in the hcl folder.")
+        );
+        f.hcl.initialised = true;
+        assert_eq!(next_hint(PhaseId::Plan, &f), None);
+        assert_eq!(next_hint(PhaseId::Transpile, &f), None);
+        f.transpiles = false;
+        assert!(
+            next_hint(PhaseId::Transpile, &f)
+                .unwrap()
+                .contains("does not transpile")
+        );
+        for id in [PhaseId::Check, PhaseId::Bootstrap, PhaseId::Move] {
+            assert_eq!(next_hint(id, &facts()), None, "{id:?}");
+        }
+    }
+
+    /// The sign-in card opens on its lines only when it needs attention: nobody is
+    /// signed in, or the estate cannot run.
+    #[test]
+    fn the_sign_in_card_opens_when_it_needs_attention() {
+        assert!(!sign_in_open(None));
+        assert!(!sign_in_open(Some(&SignIn::Checking)));
+        assert!(sign_in_open(Some(&SignIn::Refused("no token".into()))));
+        assert!(!sign_in_open(Some(&SignIn::Known(Box::new(report())))));
+        let mut blocked = report();
+        blocked.estate.as_mut().unwrap().may_impersonate = Some(false);
+        assert!(sign_in_open(Some(&SignIn::Known(Box::new(blocked)))));
+    }
+
+    /// A phase opens when its status says it failed, and the first phase whose status
+    /// says it is not done opens too; the rest stay closed, and when nothing points at a
+    /// phase, Check is open.
+    #[test]
+    fn a_phase_opens_when_it_failed_or_is_the_first_not_done() {
+        use PhaseId::*;
+        let org = phases(Some(EstateMode::Organization));
+        let open_ids = |f: &Facts| -> Vec<PhaseId> {
+            org.iter()
+                .zip(opened(&org, f))
+                .filter(|(_, o)| *o)
+                .map(|(p, _)| p.id)
+                .collect()
+        };
+        // a new estate: it transpiles, nothing is written — the transpile is next
+        assert_eq!(open_ids(&facts()), [Transpile]);
+        // it does not transpile: Check failed, and is the first not done
+        let broken = Facts {
+            transpiles: false,
+            ..facts()
+        };
+        assert_eq!(open_ids(&broken), [Check]);
+        // prerequisites missing: Check is the first not done
+        let undeclared = Facts {
+            prerequisites_declared: false,
+            ..facts()
+        };
+        assert_eq!(open_ids(&undeclared), [Check]);
+        // written and initialized, the plan failed: Plan failed, and the state on this
+        // computer is not the first not-done phase
+        let mut f = facts();
+        f.hcl = HclState {
+            transpiled: true,
+            initialised: true,
+        };
+        f.last_plan = Some(false);
+        assert_eq!(open_ids(&f), [Plan]);
+        // the plan ran: the state's move is all that is left
+        f.last_plan = Some(true);
+        assert_eq!(open_ids(&f), [Move]);
+        // everything done: nothing points at a phase, so Check is open
+        f.deployment_mode = Some("cloud");
+        assert_eq!(open_ids(&f), [Check]);
+        // a workload estate, written and initialized, nothing known of a plan: Check
+        let work = phases(Some(EstateMode::Workload));
+        let mut w = facts();
+        w.mode = Some(EstateMode::Workload);
+        w.hcl = HclState {
+            transpiled: true,
+            initialised: true,
+        };
+        assert_eq!(opened(&work, &w), [true, false, false]);
+        // an error after a phase not done opens both
+        w.hcl.initialised = false;
+        w.last_plan = Some(false);
+        assert_eq!(opened(&work, &w), [false, true, true]);
+    }
+
+    /// The last plan is the log's command when that is `plan`, with or without extra
+    /// arguments, once it has ended; another command, or a plan still running, is none.
+    #[test]
+    fn the_last_plan_is_read_from_the_log() {
+        let dir = Path::new("/estates/acme");
+        let ok = CommandOutcome {
+            ok: true,
+            text: "exited with 0".into(),
+        };
+        let failed = CommandOutcome {
+            ok: false,
+            text: "exited with 1".into(),
+        };
+        let plan = command_line(dir, &["plan".to_string()]);
+        let targeted = command_line(dir, &["plan".to_string(), "-target=x".to_string()]);
+        assert_eq!(last_plan(dir, Some(&plan), Some(&ok)), Some(true));
+        assert_eq!(last_plan(dir, Some(&targeted), Some(&failed)), Some(false));
+        assert_eq!(last_plan(dir, Some(&plan), None), None);
+        let transpile = command_line(dir, &["transpile".into(), "C0example.satz".into()]);
+        assert_eq!(last_plan(dir, Some(&transpile), Some(&ok)), None);
+        let planner = command_line(dir, &["planner".to_string()]);
+        assert_eq!(last_plan(dir, Some(&planner), Some(&ok)), None);
+        assert_eq!(last_plan(dir, None, Some(&ok)), None);
+    }
+
+    /// The command line a row shows is what its button sends, for every option the row
+    /// offers: "Run" sends it into the log, "Run in terminal" to the OS terminal.
+    #[test]
+    fn the_command_line_is_what_the_button_sends() {
+        let dir = Path::new("/estates/acme");
+        let estate = "C0example.satz";
+        /// an entry, the fields set on it, and the command line after `satz --config <dir>`
+        type Case = (
+            &'static str,
+            &'static [(&'static str, &'static str)],
+            &'static str,
+        );
+        let cases: &[Case] = &[
+            ("transpile", &[], "transpile C0example.satz"),
+            (
+                "transpile",
+                &[("plan", "true"), ("scan", "true")],
+                "transpile C0example.satz --plan --scan",
+            ),
+            (
+                "transpile",
+                &[("print_variables", "true"), ("plan", "false")],
+                "transpile C0example.satz --print-variables",
+            ),
+            (
+                "hcl-init",
+                &[("args", "-reconfigure")],
+                "hcl-init -reconfigure",
+            ),
+            (
+                "plan",
+                &[("args", " -target=x  -out=p.tfplan ")],
+                "plan -target=x -out=p.tfplan",
+            ),
+            ("apply", &[("args", "p.tfplan")], "apply p.tfplan"),
+            ("migrate", &[], "migrate C0example.satz --mode cloud"),
+            (
+                "migrate",
+                &[("mode", "local")],
+                "migrate C0example.satz --mode local",
+            ),
+            (
+                "bootstrap",
+                &[("greenfield", "true")],
+                "bootstrap C0example.satz --greenfield",
+            ),
+            (
+                "update-prerequisites",
+                &[],
+                "update-prerequisites C0example.satz --report-only",
+            ),
+        ];
+        for (id, set, tail) in cases {
+            let spec = spec_of(id).unwrap();
+            let mut values: BTreeMap<String, String> = defaults(spec);
+            for (k, v) in *set {
+                values.insert((*k).to_string(), (*v).to_string());
+            }
+            let prepared = prepare(spec, dir, estate, &values);
+            assert_eq!(
+                prepared.line,
+                format!("satz --config /estates/acme {tail}"),
                 "{id}"
             );
+            let args = prepared.args.unwrap();
+            let sent = match action_of(spec, args.clone()) {
+                EstateAction::RunCommand(sent) => {
+                    assert!(!spec.external, "{id}");
+                    sent
+                }
+                EstateAction::OpenInTerminal(sent) => {
+                    assert!(spec.external, "{id}");
+                    sent
+                }
+                _ => panic!("{id}: neither the log nor the terminal"),
+            };
+            assert_eq!(command_line(dir, &sent), prepared.line, "{id}");
         }
-        let rest: Vec<&str> = organization
-            .iter()
-            .copied()
-            .filter(|id| workload.contains(id))
-            .collect();
-        assert_eq!(rest, workload);
     }
 
     /// Every line carries whether it is in order: the account, the billed project and

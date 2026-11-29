@@ -1,7 +1,9 @@
 //! The satz commands studio runs: one table, [`PALETTE`], with each command's argument
 //! fields, and the pieces that render it — a deck of entries with the form and the
-//! shared log ([`CommandDeck`]), the log on its own ([`CommandLog`]), and the palette
-//! over the window ([`CommandPalette`]).
+//! shared log ([`CommandDeck`]), one command laid out whole with its fields, its command
+//! line and its button ([`CommandRow`], what a phase of Apply holds), the fields alone
+//! ([`CommandFields`]), the log on its own ([`CommandLog`]), and the palette over the
+//! window ([`CommandPalette`]).
 //!
 //! What a command prints into the log is for a person: every entry runs in the format
 //! a person reads — `text` where satz offers it, `markdown` where it does not — and
@@ -21,21 +23,23 @@ use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    ArrowLeftRight, BadgeCheck, CircleAlert, CircleCheck, CirclePlay, Copy as CopyIcon, Diff,
-    Download, ExternalLink, Eye, Hammer, Landmark, ListChecks, ListTodo, Merge,
-    MessageCircleQuestionMark, MessageSquareText, Play, Rocket, ShieldUser, Square, Terminal,
-    UserSearch, UserX, Workflow, Wrench,
+    ArrowLeftRight, BadgeCheck, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CirclePlay,
+    Copy as CopyIcon, Diff, Download, ExternalLink, Eye, Hammer, Landmark, ListChecks, ListTodo,
+    Merge, MessageCircleQuestionMark, MessageSquareText, Play, Rocket, ShieldUser, Square,
+    Terminal, UserSearch, UserX, Workflow, Wrench,
 };
 use satz_studio_core::satz::CliLine;
 use satz_studio_core::satz::export::extension;
 use satz_studio_core::satz::reports::EstateMode;
 
 use crate::components::badge::{Badge, BadgeVariant};
-use crate::components::button::{Button, ButtonVariant};
+use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardDescription, CardHeader};
+use crate::components::collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::item::{
-    ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    ItemVariant,
 };
 use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
@@ -723,12 +727,47 @@ pub fn build_args(
     Ok(args)
 }
 
+/// A command as a control runs it and shows it: the argument vector the button sends,
+/// and the command line the control shows — the same vector, so the line is what runs,
+/// or the error that keeps it from running.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prepared {
+    pub args: Result<Vec<String>, String>,
+    pub line: String,
+}
+
+/// The arguments of `spec` at `values` for the estate `estate` of the config in `dir`,
+/// and the command line they make ([`build_args`], [`command_line`]).
+pub fn prepare(
+    spec: &CommandSpec,
+    dir: &Path,
+    estate: &str,
+    values: &BTreeMap<String, String>,
+) -> Prepared {
+    let args = build_args(spec, estate, values, &report_path(spec, values));
+    let line = args
+        .as_ref()
+        .map(|args| command_line(dir, args))
+        .unwrap_or_else(|e| e.clone());
+    Prepared { args, line }
+}
+
+/// What a control sends for `args` of `spec`: the OS terminal for an entry that runs
+/// there (ADR 0006, ADR 0012), the app's log for every other.
+pub fn action_of(spec: &CommandSpec, args: Vec<String>) -> EstateAction {
+    if spec.external {
+        EstateAction::OpenInTerminal(args)
+    } else {
+        EstateAction::RunCommand(args)
+    }
+}
+
 /// The palette entry of the pack review, after the commands.
 pub const REVIEW_LABEL: &str = "Review a pack for the preset library";
 
 /// One group of palette entries: the list of them, the argument form of the chosen
-/// one, its command line as it will run, and the shared log. Apply and Documents each
-/// hold one over their own ids; the palette is one over every id, and with `review` a
+/// one, its command line as it will run, and the shared log. Documents holds one over
+/// its own ids; the palette is one over every id, and with `review` a
 /// last entry, [`REVIEW_LABEL`], whose work area is the pack review card.
 ///
 /// The list is a listbox of options: each entry is a tab stop that Enter and Space
@@ -774,11 +813,10 @@ pub fn CommandDeck(
         app.estate().sign_in().cloned(),
         Some(crate::state::SignIn::Refused(_))
     );
-    let built = build_args(spec, &open.name, &values(), &report_path(spec, &values()));
-    let preview = built
-        .as_ref()
-        .map(|args| command_line(&open.dir, args))
-        .unwrap_or_else(|e| e.clone());
+    let Prepared {
+        args: built,
+        line: preview,
+    } = prepare(spec, &open.dir, &open.name, &values());
 
     rsx! {
         div { class: "commands__layout",
@@ -835,45 +873,7 @@ pub fn CommandDeck(
                         CardDescription { "{spec.description}" }
                     }
                     CardContent {
-                        for f in spec.fields {
-                            {
-                                let key = f.key().to_string();
-                                let current = values().get(&key).cloned().unwrap_or_default();
-                                match *f {
-                                    Field::Flag { label, .. } => rsx! {
-                                        SwitchRow { key: "{key}", label: label.to_string(), checked: current == "true", onchange: move |v: bool| { values.write().insert(key.clone(), v.to_string()); } }
-                                    },
-                                    Field::Choice { label, options, .. } => {
-                                        let pressed: HashSet<usize> = options.iter().position(|o| *o == current).into_iter().collect();
-                                        rsx! {
-                                            p { key: "{key}", class: "commands__label", "{label}" }
-                                            ToggleGroup {
-                                                horizontal: true,
-                                                pressed: Some(pressed.clone()),
-                                                on_pressed_change: move |now: HashSet<usize>| {
-                                                    // a click on the pressed one leaves it pressed
-                                                    if let Some(option) = now.difference(&pressed).next().and_then(|i| options.get(*i)) {
-                                                        values.write().insert(key.clone(), (*option).to_string());
-                                                    }
-                                                },
-                                                for (i, option) in options.iter().enumerate() {
-                                                    ToggleItem { key: "{option}", index: i, "{option}" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Field::Option { label, placeholder, .. } => rsx! {
-                                        TextInput { key: "{key}", label: label.to_string(), value: current, placeholder: placeholder.to_string(), monospace: true, oninput: move |v: String| { values.write().insert(key.clone(), v); } }
-                                    },
-                                    Field::Positional { label, .. } => rsx! {
-                                        TextInput { key: "{key}", label: label.to_string(), value: current, monospace: true, error: values().get(&key).map(|v| v.trim().is_empty()).unwrap_or(true), oninput: move |v: String| { values.write().insert(key.clone(), v); } }
-                                    },
-                                    Field::Trailing { label, placeholder, .. } => rsx! {
-                                        TextInput { key: "{key}", label: label.to_string(), value: current, placeholder: placeholder.to_string(), monospace: true, oninput: move |v: String| { values.write().insert(key.clone(), v); } }
-                                    },
-                                }
-                            }
-                        }
+                        CommandFields { key: "{spec.id}", spec, values }
                         if not_signed_in {
                             p { class: "commands__warning",
                                 UserX { size: 18 }
@@ -899,7 +899,7 @@ pub fn CommandDeck(
                                         let built = built.clone();
                                         move |_| {
                                             if let Ok(args) = &built {
-                                                handle.send(EstateAction::OpenInTerminal(args.clone()));
+                                                handle.send(action_of(spec, args.clone()));
                                             }
                                         }
                                     },
@@ -915,7 +915,7 @@ pub fn CommandDeck(
                                         let built = built.clone();
                                         move |_| {
                                             if let Ok(args) = &built {
-                                                start(app, handle, EstateAction::RunCommand(args.clone()));
+                                                start(app, handle, action_of(spec, args.clone()));
                                             }
                                         }
                                     },
@@ -964,6 +964,185 @@ pub fn CommandDeck(
             }
         }
     }
+}
+
+/// The argument fields of `spec` over `values`: a flag as a switch, a choice as a toggle
+/// group, a value as a text field. The deck and a [`CommandRow`] both render them.
+#[component]
+pub fn CommandFields(
+    spec: &'static CommandSpec,
+    values: Signal<BTreeMap<String, String>>,
+) -> Element {
+    rsx! {
+        for f in spec.fields {
+            {
+                let key = f.key().to_string();
+                let current = values().get(&key).cloned().unwrap_or_default();
+                match *f {
+                    Field::Flag { label, .. } => rsx! {
+                        SwitchRow { key: "{key}", label: label.to_string(), checked: current == "true", onchange: move |v: bool| { values.write().insert(key.clone(), v.to_string()); } }
+                    },
+                    Field::Choice { label, options, .. } => {
+                        let pressed: HashSet<usize> = options.iter().position(|o| *o == current).into_iter().collect();
+                        rsx! {
+                            p { key: "{key}", class: "commands__label", "{label}" }
+                            ToggleGroup {
+                                horizontal: true,
+                                pressed: Some(pressed.clone()),
+                                on_pressed_change: move |now: HashSet<usize>| {
+                                    // a click on the pressed one leaves it pressed
+                                    if let Some(option) = now.difference(&pressed).next().and_then(|i| options.get(*i)) {
+                                        values.write().insert(key.clone(), (*option).to_string());
+                                    }
+                                },
+                                for (i, option) in options.iter().enumerate() {
+                                    ToggleItem { key: "{option}", index: i, "{option}" }
+                                }
+                            }
+                        }
+                    }
+                    Field::Option { label, placeholder, .. } => rsx! {
+                        TextInput { key: "{key}", label: label.to_string(), value: current, placeholder: placeholder.to_string(), monospace: true, oninput: move |v: String| { values.write().insert(key.clone(), v); } }
+                    },
+                    Field::Positional { label, .. } => rsx! {
+                        TextInput { key: "{key}", label: label.to_string(), value: current.clone(), monospace: true, error: current.trim().is_empty(), oninput: move |v: String| { values.write().insert(key.clone(), v); } }
+                    },
+                    Field::Trailing { label, placeholder, .. } => rsx! {
+                        TextInput { key: "{key}", label: label.to_string(), value: current, placeholder: placeholder.to_string(), monospace: true, oninput: move |v: String| { values.write().insert(key.clone(), v); } }
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// One command laid out whole, as a phase of Apply holds it: on its line its name, its
+/// `summary` and the button that sends the command — "Run" into the log
+/// ([`CommandButton`] on its `Running` key, with "Cancel" while it runs), or "Run in
+/// terminal" for an entry the OS terminal runs. Under the line, a `Collapsible`, closed
+/// at first: its fields and the command line they build — updated as they change, the
+/// same argument vector the button sends — with "Copy".
+#[component]
+pub fn CommandRow(spec: &'static CommandSpec, summary: &'static str) -> Element {
+    let app = use_context::<Store<AppStore>>();
+    let handle = use_coroutine_handle::<EstateAction>();
+    let values = use_signal(move || defaults(spec));
+    let mut expanded = use_signal(|| false);
+    let Some(open) = app.open().cloned() else {
+        return rsx! {};
+    };
+    let busy = app.estate().running().cloned();
+    let Prepared { args, line } = prepare(spec, &open.dir, &open.name, &values());
+    let this_runs = args
+        .as_ref()
+        .is_ok_and(|args| is_running(app, &Running::Command(args.clone())));
+    let what = options_label(spec);
+    rsx! {
+        Item { variant: ItemVariant::Outline, size: ItemSize::Sm,
+            ItemMedia { {spec.icon(20)} }
+            ItemContent {
+                ItemTitle { code { "{spec.label}" } }
+                ItemDescription { "{summary}" }
+            }
+            ItemActions {
+                if spec.external {
+                    Button {
+                        disabled: args.is_err(),
+                        onclick: {
+                            let args = args.clone();
+                            move |_| {
+                                if let Ok(args) = &args {
+                                    handle.send(action_of(spec, args.clone()));
+                                }
+                            }
+                        },
+                        ExternalLink { size: 16 }
+                        "Run in terminal"
+                    }
+                } else {
+                    if this_runs {
+                        Button { variant: ButtonVariant::Outline, onclick: move |_| handle.send(EstateAction::CancelCommand), Square { size: 16 } "Cancel" }
+                    }
+                    CommandButton {
+                        running: this_runs,
+                        disabled: busy || args.is_err(),
+                        icon: rsx! { Play { size: 16 } },
+                        onclick: {
+                            let args = args.clone();
+                            move |_| {
+                                if let Ok(args) = &args {
+                                    start(app, handle, action_of(spec, args.clone()));
+                                }
+                            }
+                        },
+                        "Run"
+                    }
+                }
+            }
+            Collapsible {
+                class: "command-row",
+                open: expanded(),
+                on_open_change: move |now: bool| expanded.set(now),
+                div { class: "command-row__toggle",
+                    CollapsibleTrigger {
+                        r#as: move |mut trigger: Vec<Attribute>| {
+                            let title = if expanded() { format!("Hide the {what}") } else { format!("Show the {what}") };
+                            trigger.push(Attribute::new("title", title, None, false));
+                            rsx! {
+                                Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::Sm,
+                                    attributes: trigger,
+                                    span { "{capitalized(what)}" }
+                                    if expanded() {
+                                        ChevronUp { size: 16 }
+                                    } else {
+                                        ChevronDown { size: 16 }
+                                    }
+                                }
+                            }
+                        },
+                    }
+                }
+                CollapsibleContent {
+                    div { class: "command-row__body",
+                        CommandFields { spec, values }
+                        div { class: "command-row__line",
+                            code { class: "commands__preview command-row__cli", "{line}" }
+                            Button {
+                                variant: ButtonVariant::Ghost,
+                                disabled: args.is_err(),
+                                onclick: {
+                                    let line = line.clone();
+                                    move |_| copy_to_clipboard(app, &line)
+                                },
+                                CopyIcon { size: 16 }
+                                "Copy"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What a [`CommandRow`]'s expand holds, in the words of its toggle: the options and the
+/// command line, or the command line alone for an entry without fields.
+pub fn options_label(spec: &CommandSpec) -> &'static str {
+    if spec.fields.is_empty() {
+        "command line"
+    } else {
+        "options and command line"
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// The streamed output of the last command or tool call, with its command line and its

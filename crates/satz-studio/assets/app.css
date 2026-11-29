@@ -2554,18 +2554,112 @@ span[data-style][padding="true"] {
   padding-top: 8px;
 }
 
-.apply__state {
+/* a card of Apply whose body is a Collapsible: the header and the opened content stand
+   in a column with the card's own gap, which the Collapsible's box would otherwise
+   take away */
+.apply__phase {
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* a phase's header line: its toggle, then its badges, which wrap onto the next line
+   rather than past the card's edge */
+.apply__phase-head {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+/* the box of a toggle: as wide as its name and chevron, the ghost button's padding
+   pulled back so the name starts at the card's text edge */
+.apply__toggle {
+  width: fit-content;
+  min-width: 0;
+  margin-inline-start: -0.75rem;
+}
+
+/* the hcl folder of the Transpile phase: an icon and the path on one line, the path cut
+   with an ellipsis where the card is narrower; its tooltip carries the whole of it */
+.apply__hcl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--secondary-color-5);
+}
+
+.apply__hcl svg {
+  flex: none;
+}
+
+/* the tooltip's trigger around the path may shrink with the line */
+.apply__hcl :has(> .apply__dir),
+.apply__hcl :has(> * > .apply__dir) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .apply__dir {
+  display: block;
+  overflow: hidden;
   font-family: var(--font-mono);
-  color: var(--secondary-color-5);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   user-select: text;
+}
+
+/* what comes first, where the phase before is not done */
+.apply__next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--secondary-color-5);
+}
+
+.apply__prerequisites {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* one command of a phase: under its line, across the row's width, the toggle and the
+   opened fields and command line */
+.command-row {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.command-row__toggle {
+  width: fit-content;
+  min-width: 0;
+}
+
+.command-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 8px;
+}
+
+.command-row__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.command-row__cli {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
 }
 
 .command-palette .commands__layout {
@@ -2574,9 +2668,9 @@ span[data-style][padding="true"] {
 
 /* ---- agent -------------------------------------------------------------------- */
 
-/* The Agent destination: one card per client. `.agent__lead` is laid out as
-   `.apply__state` is — one row with an icon — and each client card holds the block satz
-   printed, the notes under it and a row of buttons. */
+/* The Agent destination: one card per client. `.agent__lead` is one row with an icon,
+   and each client card holds the block satz printed, the notes under it and a row of
+   buttons. */
 .agent {
   display: flex;
   flex-direction: column;
