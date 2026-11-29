@@ -831,7 +831,7 @@ fn HereCard(
                     oninput: move |v: String| name.set(v),
                 }
                 p { class: "interfaces__supporting",
-                    "The pack starts at version 0.1 with an empty params block, the estate gets its use line, and the file opens in the application this computer gives .satz files."
+                    "The pack starts at version 0.1 with an empty params block, and the file opens in the editor Settings names, or in the system's text editor. Its row shows the use line for the estate file."
                 }
             }
             div { class: "dialog-actions",

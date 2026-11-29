@@ -71,6 +71,7 @@ impl SatzBinary {
         };
         let output = tokio::process::Command::new(&path)
             .arg("--version")
+            .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output()
             .await

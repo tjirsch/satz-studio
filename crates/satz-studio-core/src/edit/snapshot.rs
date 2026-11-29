@@ -119,7 +119,7 @@ impl Snapshot {
             Err(CheckFailure::Refused(diags)) => CommitError::Rollback(Rollback::Check(diags)),
             Err(CheckFailure::Failed(e)) => CommitError::Satz(e),
         };
-        std::fs::write(&path, &bytes).map_err(io)?;
+        write_back(&path, &bytes).map_err(io)?;
         Err(failure)
     }
 
@@ -138,7 +138,7 @@ impl Snapshot {
                 });
             }
         }
-        match std::fs::write(&self.path, &self.bytes) {
+        match write_back(&self.path, &self.bytes) {
             Ok(()) => Restore::Restored(self.path.clone()),
             Err(e) => Restore::Failed(CommitError::Io {
                 path: self.path.clone(),
@@ -191,6 +191,23 @@ where
         session: Arc::clone(session),
     };
     Ok(snapshot.delegate(call, &checker).await)
+}
+
+/// The recorded bytes back on `path`: written to `<file name>.studio-restore` beside it
+/// and renamed over it, so the estate file is whole at every moment — the bytes satz
+/// left or the recorded ones, never a file cut short by a write that did not finish.
+/// The name does not end in `.satz`, so the file declares no estate while it stands.
+fn write_back(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("the path names no file"))?
+        .to_os_string();
+    name.push(".studio-restore");
+    let tmp = path.with_file_name(name);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 impl NotLanded {

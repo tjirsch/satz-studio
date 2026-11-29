@@ -19,8 +19,8 @@ use futures_util::StreamExt;
 use satz_studio_core::cst::Cst;
 use satz_studio_core::diag::{DiagSource, Diagnostic, Severity};
 use satz_studio_core::edit::{
-    self, CheckFailure, Checker, CommitError, Committed, Delegated, Edit, EditSession, McpChecker,
-    Rollback,
+    self, CheckFailure, Checker, CommitError, Committed, Delegated, Edit, EditError, EditSession,
+    McpChecker, Rollback,
 };
 use satz_studio_core::editor;
 use satz_studio_core::estate::{EstateDir, HclState};
@@ -685,10 +685,29 @@ async fn commit_edit(session: &Arc<EstateSession>, app: Store<AppStore>, edit: E
     let carried = {
         let _lock = session.write_lock().await;
         let main = session.main.clone();
-        let proposed =
-            tokio::task::spawn_blocking(move || EditSession::open(&main)?.apply(&[edit])).await;
+        // The text the views rendered: the edit's node ids are indices into its tree, so
+        // the edit lands only on a file that still holds exactly that text.
+        let seen = app.estate().cst().read().clone();
+        let proposed = tokio::task::spawn_blocking(move || {
+            match &seen {
+                Some(cst) => EditSession::open_as_seen(&main, cst.text()),
+                None => EditSession::open(&main),
+            }?
+            .apply(&[edit])
+        })
+        .await;
         let proposed = match proposed {
             Ok(Ok(p)) => p,
+            Ok(Err(e @ EditError::ChangedSinceRead(_))) => {
+                toast(
+                    app,
+                    ToastKind::Error,
+                    format!("not written: {e}. It is read again: make the edit once more."),
+                );
+                drop(_lock);
+                reload_with(session, app, Carried::default()).await;
+                return;
+            }
             Ok(Err(e)) => {
                 toast(app, ToastKind::Error, format!("not written: {e}"));
                 return;
