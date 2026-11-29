@@ -1,6 +1,6 @@
 # 0001 — Dioxus desktop on the webview renderer
 
-- **Status:** accepted; its Material 3 part superseded by 0034
+- **Status:** accepted; its Material 3 part, and its consequence that a plain `cargo run` works without `dx`, superseded by [ADR 0034](0034-the-window-is-built-from-the-dioxus-component-library.md) — the app is run through `dx`
 - **Date:** 2026-09-13
 - **Deciders:** the maintainer
 

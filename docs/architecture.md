@@ -16,7 +16,8 @@ blocks are neither added nor removed.
 ## 2. Constraints
 
 - **satz owns the estate.** The writers for answers (`satz_interview`), for pack
-  switches (`satz_add_preset`, `satz_remove_preset`), for the prerequisites
+  switches (`satz_add_preset`, `satz_remove_preset`), for an entry of a list a pack
+  declares (`satz_add_entry`, `satz_set_entry`, `satz_remove_entry`), for the prerequisites
   (`satz_update_prerequisites`) and for
   import ids (`satz adopt --execute --import`, the command a pack's notice names) are
   satz's; the app calls them, inside the delegated-write discipline of section 4b, and
@@ -33,7 +34,9 @@ blocks are neither added nor removed.
   outgoing interface folders satz writes for other estates to read (`interfaces/outgoing/`)
   are satz's output, and the incoming interface folders an estate was given
   (`interfaces/incoming/`) are the estate's; the app reads the estate's `config.toml` to
-  learn where they are and leaves both alone.
+  learn where they are and leaves both alone. The app does not write `config.toml`
+  either; satz does, when the operator adds or removes a pack source (`satz pack-source
+  add`, `satz pack-source remove`, its `[[pack_source]]` entries).
 - **One identity per estate.** Every open estate has its own `satz mcp` child; the
   identity its live tools run as is what `satz_open` returned (`runs_as`), shown in the
   Overview's identity card and configured nowhere.
@@ -52,7 +55,7 @@ blocks are neither added nor removed.
   `satz self-update` checks but refuses to install, so there the update is satz's
   PowerShell installer, run by the app into the folder of that binary. With no satz at all,
   the banner and Settings run satz's own installer (`satz::install`, below). The app does
-  not update ITSELF: that waits for code signing. It looks for a newer satz-studio release
+  not update ITSELF. It looks for a newer satz-studio release
   and offers its page.
 - **The app copes with a newer satz and tells the operator**
   ([ADR 0014](adr/0014-a-newer-satz-is-a-notice-and-the-app-looks-for-releases.md)).
@@ -89,10 +92,15 @@ blocks are neither added nor removed.
   banner offers the satz-studio release while it names a newer satz. A look that fails says why in Settings and raises no toast.
 - **Privacy.** The repository is public with its history: example values only, satz's
   gate on every commit. The app holds no sign-in and keeps no conversation: what it
-  writes outside an estate is the settings file, the one-shot scripts it opens in the
-  terminal, a palette command's report under `reports_dir()` while the log reads it, and
-  satz's installer script in a temporary directory of its own while it runs.
-- **Offline tests.** Every unit tests against `tests/fixtures` and the pinned
+  writes itself outside an estate is the settings file, the one-shot scripts it opens in
+  the terminal (`<data dir>/satz-studio/run/`, which stay there), a palette command's
+  report under `reports_dir()` while the log reads it, and satz's installer script in a
+  temporary directory of its own while it runs. What satz writes outside an estate at the
+  operator's request is the client's configuration file (`satz mcp-config --write`,
+  section 4c), the decisions sheet at the path the operator chose, and a pack published
+  into a folder source (`satz publish-pack`).
+- **Offline tests.** Every unit test runs against
+  `crates/satz-studio-core/tests/fixtures` and the pinned
   `vendor/satz`; the tests that drive the `satz` binary need it installed. Nothing needs
   a network or a sign-in.
 
@@ -105,7 +113,7 @@ Two crates in one workspace, satz pinned once as the submodule `vendor/satz`
 
 | module | responsibility | main public types |
 |---|---|---|
-| `src/estate.rs` | an estate directory as satz sees it: `config.toml` read into `ToolConfig` with satz's defaults — an omitted `yaml_dir` is `satz`, `interfaces_dir` `interfaces`, `include_dirs` `[".", "satz"]`, `packs_dir` `packs`, each held to satz's `src/settings.rs` at the pinned submodule by a test — and resolved against its own directory; `discover` walks a folder for every `config.toml` (depth 6, at most 200, skipping `hcl/`, `interfaces/`, `target/`, `evidence/`, `node_modules/` and dot-directories); `estates` lists the `.satz` files in `yaml_dir` that declare an `estate`, skipping a checked temp file (`is_checked_temp`); `loader` resolves `use "…"` as satz does (the file's directory, then `include_dirs`); `pack_of_use` names the pack of `packs_dir` a `use` path reads, by the file `loader` would read, and `use_path_of` the `use` path satz names for a file of `packs_dir` — its path under the `include_dirs` entry that holds it by the shortest path; `params` and `deployment_mode` read the resolved params without a schema, `scope` adds the estate file's own local values to them — what a `{name}` in the file resolves to, and `acknowledged` asks satz's own rule whether those params acknowledge a pack's notice; `HclState::read` answers two facts about `hcl_dir` and no more — `main.tf` is there, so the estate has been transpiled here, and `.terraform` is there, so the tool's init has run | `EstateDir`, `ToolConfig`, `EstateError`, `HclState`, `declares_an_estate` |
+| `src/estate.rs` | an estate directory as satz sees it: `config.toml` read into `ToolConfig` with satz's defaults — an omitted `yaml_dir` is `satz`, `interfaces_dir` `interfaces`, `include_dirs` `[".", "satz"]`, `packs_dir` `packs`, each held to satz's `src/settings.rs` at the pinned submodule by a test — and resolved against its own directory; `discover` walks a folder for every `config.toml` (depth 6, at most 200, skipping `hcl/`, `interfaces/`, `target/`, `evidence/`, `node_modules/` and dot-directories); `estates` lists the `.satz` files in `yaml_dir` that declare an `estate`, skipping a checked temp file (`is_checked_temp`); `loader` resolves `use "…"` as satz does (the file's directory, then `include_dirs`); `pack_of_use` names the pack of `packs_dir` a `use` path reads, by the file `loader` would read — the `use` line of a pack is satz's own, `use_line` in `WorkloadPacksReport`; `estate_path` resolves an estate's name as satz resolves one on the command line; `schema_dir`, `presets_dir`, `packs_dir`, `hcl_dir`, `yaml_dir` and `outgoing_dir` (`<interfaces_dir>/outgoing`) are the resolved directories; `params` and `deployment_mode` read the resolved params without a schema, `scope` adds the estate file's own local values to them — what a `{name}` in the file resolves to, and `acknowledged` asks satz's own rule whether those params acknowledge a pack's notice; `HclState::read` answers two facts about `hcl_dir` and no more — `main.tf` is there, so the estate has been transpiled here, and `.terraform` is there, so the tool's init has run | `EstateDir`, `ToolConfig`, `EstateError`, `HclState`, `declares_an_estate` |
 | `src/cst/` | the lossless document layer over the vendored tree-sitter grammar ([ADR 0003](adr/0003-the-document-layer-is-the-tree-sitter-grammar.md)); `grammar.rs` exposes the built parser, `build.rs` walks the tree into nodes with byte spans — a header is `estate NAME`, `pack NAME [version "…"] [multiple]` — `multiple` the pack's word that it may be used several times, each a named use (satz's ADR 0109) — or `interface "NAME"`, the header of an interface file satz writes into an interface folder, whose name is kept without its quotes and is no value; a `params { … }`, an `inputs { … }` and a `locals { … }` block (a file's local values, satz's ADR 0105) are three node kinds with the same entries — no resource, and no edit targets a local value — and `when [not] NAME` on an attribute or a block is that node's `Cond` — its span, its name, whether it is negated — which the model carries as written (`AttrRow::when`, `ResourceNode::when`), the edit's proof compares, and no edit writes; a `use` carries `named NAME` where it is a named use (`NodeKind::Use::named`, `UseLine::named`) — `uses.rs` and `render.rs` read the pack lines and write values | `Cst`, `Node`, `NodeKind`, `Span`, `UseLine`, `UseState`, `TypedValue`, `StyleCtx`, `scan_uses`, `render_value`, `style_of`, `grammar::language` |
 | `src/edit/` | the edit primitives and the write discipline (section 4b): `apply.rs` the splice and its proof, `commit.rs` the temp file and the rename, `check.rs` the two checkers, `snapshot.rs` the delegated write — `delegated_write` is the write lock, the record and `Snapshot::delegate` with `McpChecker`, the one path every delegated write of the app takes | `Edit`, `EditSession`, `Proposed`, `Committed`, `Rollback`, `Checker`, `CheckFailure`, `McpChecker`, `CliChecker`, `Snapshot`, `Delegated`, `NotLanded`, `Cause`, `Restore`, `delegated_write`, `sha256_hex` |
 | `src/schema.rs` | the provider schema as `satz update-schema` writes it, the types lifted from satz's `src/schema.rs`; `load_all` reads every `*.json` in `schema_dir` and is `SchemaError::Missing` for a directory that is absent or holds no resource type; `AttrType` decodes Terraform's type expression and prints it in Terraform's spelling | `ResourceRegistry`, `AttrType`, `BlockSchema`, `AttributeSchema`, `SchemaError` |
@@ -116,16 +124,16 @@ Two crates in one workspace, satz pinned once as the submodule `vendor/satz`
 | `src/satz/self_update.rs` | what `satz self-update --check-only` printed, read narrowly: the `Latest version:` line against the version of the satz asked, and the `Release:` line when there is one — an output without the line is an error quoting it; `unprompted_checks_allowed` reads `self_update_frequency` from the operator's `~/.config/satz/satz.toml` as satz reads it, a missing file or key being `always` and a file that does not parse an error | `SatzRelease`, `read_check`, `unprompted_checks_allowed` |
 | `src/satz/install.rs` | satz's own cargo-dist installer, for an operator with no satz and, on Windows, for an update: `Installer` names the two — `satz-installer.sh` under `sh`, `satz-installer.ps1` under `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File` — with their `.sha256` sidecars, and `for_this_system` picks one. The installer and its sidecar are the assets of ONE `releases/latest` object, so a release published between two downloads cannot pair them; `VerifiedInstaller::verify` is the only way to hold the script, and only on a matching SHA-256; `run` writes it under its asset name into a private temporary directory and runs it with `SATZ_INSTALL_DIR` naming the folder the caller gives, `SATZ_NO_MODIFY_PATH=1` (the installer otherwise adds its folder to `PATH` in the shell profiles or the Windows user `PATH`, and `locate` searches `~/.local/bin` without it) and stdin closed, streamed and cancellable | `Installer`, `VerifiedInstaller`, `InstallError`, `fetch_verified` |
 | `src/satz/export.rs` | the decisions sheet and the workbook: `formats` reads the values of `--format` from the installed satz's `satz questions --help` — the `Possible values:` block, each with satz's own line — and a help without one is an error, never an empty list; `args` is `questions <estate> --format <format> --out <file>` and nothing else; `destination` gives a chosen path the format's extension when it has none, so the file the app opens is the file satz wrote; `written` refuses a file that is missing or empty after a clean exit | `QuestionsFormat`, `formats`, `parse_formats`, `args`, `destination`, `written` |
-| `src/satz/cli.rs` | `satz --config <dir> <args…>` in the estate's directory, stdout and stderr streamed line by line and cancellable, by the one streaming helper the installer's run shares; `help` reads a command's long help; `json_report` runs a reporting command with `--format json` and an `--out` of its own and types the file it wrote; `json_verdict` does the same for a command whose exit status is a verdict on what it judged (`review-preset`), returning the report with the status, and a non-zero exit that wrote no file is an error; `run_in` is the same streaming without a `--config`, in a working directory of its own, for the one command that runs before a `config.toml` exists; `output` runs a command to its end with both pipes held whole, for one whose whole output is the answer, and `help` is that call with `--help` | `SatzCli`, `CliLine`, `Output` |
+| `src/satz/cli.rs` | `satz --config <dir> <args…>` in the estate's directory, stdout and stderr streamed line by line and cancellable, by the one streaming helper the installer's run shares; `help` reads a command's long help; `json_report` runs a reporting command with `--format json` and an `--out` of its own and types the file it wrote; `json_verdict` does the same for a command whose exit status is a verdict on what it judged (`review-preset`), returning the report with the status, and a non-zero exit that wrote no file is an error; `json_stdout` reads a report a command prints as JSON on stdout with `--format json` and no `--out` (`scan`, `pack-source list`, `get-pack`, `update-pack`, `detach-pack`, `publish-pack`), with the exit status beside it, and a non-zero exit whose stdout is no report is an error carrying stderr; `run_in` is the same streaming without a `--config`, in a working directory of its own, for the one command that runs before a `config.toml` exists; `output` runs a command to its end with both pipes held whole, for one whose whole output is the answer, and `help` is that call with `--help` | `SatzCli`, `CliLine`, `Output` |
 | `src/satz/import.rs` | `satz import` as a typed thing: `plan` decides from the directory alone whether `satz init` runs first; `ImportShape` picks the flags and `ImportOptions::argv` renders only the chosen shape's; `satz_files` / `written_since` read back what the run wrote; `ImportReport` splits satz's report into sections | `ImportShape`, `OnCollision`, `ImportOptions`, `ImportPlan`, `Written`, `ImportReport` |
 | `src/satz/init.rs` | `satz init` as a typed thing: `InitOptions` renders the flags it was given to argv and passes nothing for a field left blank, so a blank field is the instruction to derive; with `--from` it sends the interface folders and `--name` and none of the organization's flags; `check_target` refuses a directory that is not there; `existing` names what a directory already holds that the run would meet (`config.toml`, `.gitignore`, the estate files of its `yaml_dir`, an earlier copy of a `--from` folder), and `force` sends `--force`; `refusal` is satz's first `error:` line of a refused run; `created` reads what a finished run left, because `init` names the estate file after a customer id it may have derived and the name is not knowable in advance | `InitOptions`, `check_target`, `existing`, `refusal`, `created` |
 | `src/satz/mcp.rs` | one `satz mcp` child per estate, spoken to with rmcp over stdio; every rmcp type stays inside this file. A tool's refusal is a `ToolOutcome` with `is_error`; a JSON-RPC `invalid_params` error in place of a result — a tool name satz does not serve — is `SatzError::InvalidParams` naming the tool | `McpSession`, `ToolOutcome` |
 | `src/satz/session.rs` | one session per open estate: the CLI runner, the MCP child rooted where `satz mcp-config` roots a client's server and started at `Allow::STUDIO`, the write lock every writer takes, the identity from `satz_open`; `apply` and `bootstrap` as a one-shot script in the OS terminal, its paths single-quoted for `sh` (`sh_path`) and double-quoted with `%` doubled for `cmd.exe` (`cmd_path`) | `EstateSession` |
-| `src/satz/reports.rs` | serde mirrors of what a reporting command writes with `--format json` and satz returns as `structuredContent`: unknown fields ignored, missing required fields fail; the questions report round-trips a recorded output of the pinned satz. `Finding` is satz's own list of what the transpile found after the front end — a `CompileSummary` carries the warnings and infos it did not refuse on, a `Refusal` the ones it did; `kind` is the kebab-case word satz writes, kept as a `String` so a kind satz adds is carried instead of failing the result. `NoticeRow` is what a pack asks to be run once it is on, with the param that acknowledges it; `severity` is required and typed — `error` is the one that holds up every command writing to the organization — so a notice without one, or with a word satz adds, fails the report rather than reading as one that holds nothing up, and an interview report without `notices` fails too. A `QuestionRow` carries `required` for a choice and `empty` for a question that says what `""` means, and for a question of a named use (satz's ADR 0109) its `named` use and the pack's own name of its `param`, its `subject` being the dotted name the estate binds and an answer is keyed by — `group()` is the heading satz's interview puts the question under, the pack or `web — packs/vm.satz`, and `label()` the name it is shown by; a `NoticeRow` of a named use carries its `named` and the dotted `param`, an `Unmanaged` line its `named`, a `RequestRow` of a named use's list its `named` and the dotted `param` `satz_add_entry` takes, and a `ScanFinding` the `named` use that wrote the resource; a choice that is not required is answered `NO_BRANCH` (`none`, every option `false`) as well as by an option, `bound_option` and `bound_label` read which one an answered choice carries, and `shown` writes an empty answer with its meaning beside it, as satz does. `PacksReport` is `satz_presets`: one `PackRow` per node of satz's pack graph — its role, gate, answer, default and value, where its `use` line stands (`PackLine`, at its line number), whether it creates its resources (`deploys`), what it `requires` (each a `Requirement` with `met`), what it is `required_by` and `excludes`, its notices, what it `contributes` to another pack's list params and the transpile's messages about it — the `use` lines the graph does not know, the `use` lines of the interface files satz wrote for the organization's estate (`interfaces`), and the messages with the pack as `subject` and the command that answers each as `fix`. Every field satz always sends is required, and a line state satz adds fails the report; it round-trips a recorded `satz presets --format json` of the smoke estate. `AddPackArgs`, `RemovePackArgs` and `PackChange` are the arguments and the result of `satz_add_preset` and `satz_remove_preset`. `MergeReport` is `satz_merge_presets`: its events (`MergeEvent`, tagged by `kind`; an event kind satz adds fails the report, an outcome word satz adds is carried), its `MergeCounts`, `attention` and the notices it opened; `lines()` is the report as the command log shows it, in sentences; it round-trips a recorded merge of the smoke estate. `PackReview` is `satz review-preset --format json`: the pack, the estate it was folded into, the resources it writes (`emits`) and its messages, every field required; `passed()` is satz's verdict — no message is an error; it round-trips two recorded reviews of the pinned satz, one clean and one broken. `InterfacesReport` is `satz interfaces --format json`: every export (`ExportRow` — its interface, absent for a core export, `how` as `ExportHow`, a word satz adds failing the report, the value, the type of an `all` map, the targets, the attach points, the description and `file:line`) and every interface (`InterfaceRow` — `common`, `uses`, the count of its own exports, `file:line`, and `named`, the named use whose interface it is, sent only for one); `core()` and `of(name)` select the rows; `list_params` is every list param (`RequestRow` — the list param, the field that keys an entry, the fields an entry may carry, the pattern the whole of a field's value matches where the `entries` statement sets one (`patterns`; `fields_shown()` writes `<field> ~ <regex>` as satz's text report does), the entries it holds, the description and `file:line`); it round-trips a recorded report of the smoke showcase. `PrerequisitesResult` is `satz_update_prerequisites`: the report and the lines written; `PrerequisitesReport` reads `workload` and, for a workload estate, `needed_roles` (`NeededRole` — where it is granted as `RoleScope`, the roles any one of which meets it, the permission, the resource types) and `needed_apis` (`ApiNeed`, on the delegation's infrastructure project), all required, so a report of a satz before 0.110.0 fails; `needed_by_scope()` groups the roles in reading order and `needed_text()` is the plain-text list the Overview copies; it reads a recorded report of the workload fixture (`tests/fixtures/workload/`) | `QuestionsReport`, `QuestionRow`, `InterviewArgs`, `InterviewReport`, `NoticeRow`, `PrerequisitesResult`, `PrerequisitesReport`, `NeededRole`, `RoleScope`, `ApiNeed`, `OpenReport`, `CompileSummary`, `Finding`, `FindingSeverity`, `Refusal`, `PacksReport`, `PackRow`, `PackRole`, `PackLine`, `Requirement`, `RequirementKind`, `Unmanaged`, `AddPackArgs`, `RemovePackArgs`, `PackChange`, `MergeReport`, `MergeEvent`, `MergeCounts`, `PackReview`, `InterfacesReport`, `ExportRow`, `ExportHow`, `InterfaceRow`, `RequestRow` |
+| `src/satz/reports.rs` | serde mirrors of what a reporting command writes with `--format json` and satz returns as `structuredContent`: unknown fields ignored, missing required fields fail; the questions report round-trips a recorded output of the pinned satz. `Finding` is satz's own list of what the transpile found after the front end — a `CompileSummary` carries the warnings and infos it did not refuse on, a `Refusal` the ones it did; `kind` is the kebab-case word satz writes, kept as a `String` so a kind satz adds is carried instead of failing the result. `NoticeRow` is what a pack asks to be run once it is on, with the param that acknowledges it; `severity` is required and typed — `error` is the one that holds up every command writing to the organization — so a notice without one, or with a word satz adds, fails the report rather than reading as one that holds nothing up, and an interview report without `notices` fails too. A `QuestionRow` carries `required` for a choice and `empty` for a question that says what `""` means, and for a question of a named use (satz's ADR 0109) its `named` use and the pack's own name of its `param`, its `subject` being the dotted name the estate binds and an answer is keyed by — `group()` is the heading satz's interview puts the question under, the pack or `web — packs/vm.satz`, and `label()` the name it is shown by; a `NoticeRow` of a named use carries its `named` and the dotted `param`, an `Unmanaged` line its `named`, a `RequestRow` of a named use's list its `named` and the dotted `param` `satz_add_entry` takes, and a `ScanFinding` the `named` use that wrote the resource; a choice that is not required is answered `NO_BRANCH` (`none`, every option `false`) as well as by an option, `bound_option` and `bound_label` read which one an answered choice carries, and `shown` writes an empty answer with its meaning beside it, as satz does. `PacksReport` is `satz_presets`: one `PackRow` per node of satz's pack graph — its role, gate, answer, default and value, where its `use` line stands (`PackLine`, at its line number), whether it creates its resources (`deploys`), what it `requires` (each a `Requirement` with `met`), what it is `required_by` and `excludes`, its notices, what it `contributes` to another pack's list params and the transpile's messages about it — the `use` lines the graph does not know, the `use` lines of the interface files satz wrote for the organization's estate (`interfaces`), and the messages with the pack as `subject` and the command that answers each as `fix`. Every field satz always sends is required, and a line state satz adds fails the report; it round-trips a recorded `satz presets --format json` of the smoke estate. `AddPackArgs`, `RemovePackArgs` and `PackChange` are the arguments and the result of `satz_add_preset` and `satz_remove_preset`. `MergeReport` is `satz_merge_presets`: its events (`MergeEvent`, tagged by `kind`; an event kind satz adds fails the report, an outcome word satz adds is carried), its `MergeCounts`, `attention` and the notices it opened; `lines()` is the report as the command log shows it, in sentences; it round-trips a recorded merge of the smoke estate. `PackReview` is `satz review-preset --format json`: the pack, the estate it was folded into, the resources it writes (`emits`) and its messages, every field required; `passed()` is satz's verdict — no message is an error; it round-trips two recorded reviews of the pinned satz, one clean and one broken. `InterfacesReport` is `satz interfaces --format json`: every export (`ExportRow` — its interface, absent for a core export, `how` as `ExportHow`, a word satz adds failing the report, the value, the type of an `all` map, the targets, the attach points, the description and `file:line`) and every interface (`InterfaceRow` — `common`, `uses`, the count of its own exports, `file:line`, and `named`, the named use whose interface it is, sent only for one); `core()` and `of(name)` select the rows; `list_params` is every list param (`RequestRow` — the list param, the field that keys an entry, the fields an entry may carry, the pattern the whole of a field's value matches where the `entries` statement sets one (`patterns`; `fields_shown()` writes `<field> ~ <regex>` as satz's text report does), the entries it holds, the description and `file:line`); it round-trips a recorded report of the smoke showcase. `PrerequisitesResult` is `satz_update_prerequisites`: the report and the lines written; `PrerequisitesReport` reads `workload` and, for a workload estate, `needed_roles` (`NeededRole` — where it is granted as `RoleScope`, the roles any one of which meets it, the permission, the resource types) and `needed_apis` (`ApiNeed`, on the delegation's infrastructure project), all required, so a report of a satz before 0.110.0 fails; `needed_by_scope()` groups the roles in reading order and `needed_text()` is the plain-text list the Overview copies; it reads a recorded report of the workload fixture (`tests/fixtures/workload/`). `PacksReport::works_in` is the `EstateMode` satz names for the estate, and `has_presets()` — an organization's estate, or any estate whose report holds a pack — is the rule the Presets destination and the compliance commands are shown by. `AddEntryArgs` and `EntryAdded` are the arguments and the result of `satz_add_entry`. `WhoamiReport` is `satz_whoami`: the sign-in, what the estate's live commands run as, the project its calls are billed to, and the permissions tested. `ScanReport` is `satz scan --format json`: Checkov's counts and each failed check (`ScanFinding`) with the Satz line that declared its resource | `QuestionsReport`, `QuestionRow`, `InterviewArgs`, `InterviewReport`, `NoticeRow`, `PrerequisitesResult`, `PrerequisitesReport`, `NeededRole`, `RoleScope`, `ApiNeed`, `OpenReport`, `CompileSummary`, `Finding`, `FindingSeverity`, `Refusal`, `PacksReport`, `PackRow`, `PackRole`, `PackLine`, `Requirement`, `RequirementKind`, `Unmanaged`, `AddPackArgs`, `RemovePackArgs`, `PackChange`, `MergeReport`, `MergeEvent`, `MergeCounts`, `PackReview`, `InterfacesReport`, `ExportRow`, `ExportHow`, `InterfaceRow`, `RequestRow`, `EstateMode`, `AddEntryArgs`, `EntryAdded`, `WhoamiReport`, `ScanReport`, `ScanFinding` |
 | `src/satz/review.rs` | `satz review-preset` and the two places a reviewed pack goes ([ADR 0019](adr/0019-the-pack-review-runs-the-cli-and-places-a-private-pack-as-a-local-fork.md)): `review` runs `satz --config <estate dir> review-preset <pack> [--against <estate>] --format json` through `json_verdict`, holds the exit status to the report's own verdict (`SatzError::Verdict` when they disagree) and keeps the bytes it judged, refusing a pack that changed while satz read it; `diagnostics` turns each message of `satz review-preset` into the app's message at its `file:line`. `local_name` is `<stem>.local.satz` — a `.local.satz` keeps its name, a `.diff.satz` is refused — and `upstream_name` is `presets/<stem>.satz`. `place_private` writes the reviewed bytes into `presets_dir` under that name: refused when the pack changed since its review or the library is missing, nothing written when the file holds these bytes already, refused when it holds anything else; the file is created with `create_new`, the estate is checked with it in the library, and a refusal or a checker that could not run removes it again | `ReviewedPack`, `review`, `review_args`, `diagnostics`, `local_name`, `local_target`, `upstream_name`, `place_private`, `Placed`, `PlaceError` |
 | `src/satz/mcp_config.rs` | `satz mcp-config <estate> --client <client> --allow <ceiling>`, which is where the configuration an agentic client reads comes from: `args` is that argument vector, with `--write` for a write and `--write --force` for the one refusal that asks for it; `run` hands back what satz printed, the block on stdout and its notes on stderr; `outcome` is the line a write ended on, for the toast; `refusal` is satz's own stderr where satz refused, unreworded; `force_would_answer` is whether satz's refusal is the one `--force` answers, by the sentence satz prints; `server` reads the one server of the printed block and `root` its `--root`, the root the app's own session takes ([ADR 0022](adr/0022-the-mcp-root-is-the-one-satz-mcp-config-renders.md)); `target_file` is the file satz's notes say a write goes to, and `written` reads satz's key there against the printed entry — absent, the same, another entry, or unreadable ([ADR 0021](adr/0021-the-settings-ceiling-is-the-agents-and-studio-writes-at-its-own.md)) | `Client`, `Run`, `Printed`, `Server`, `OnDisk`, `Written`, `args`, `run`, `outcome`, `refusal`, `force_would_answer`, `server`, `root`, `target_file`, `written` |
 | `src/satz/project.rs` | the interface plane through the CLI ([ADR 0023](adr/0023-the-interfaces-tab-reads-and-writes-through-the-cli.md)): `interfaces` is `satz interfaces <estate> --format json` typed as `InterfacesReport`, and `said` is satz's reason when it refuses; `outcome` is the process result of a satz command that writes the estate file as the call of a delegated write reads it — a non-zero exit a `ToolOutcome` with `is_error` and satz's stderr sentence (`sentence`: the banner and `error: ` dropped), a zero exit what satz printed | `interfaces`, `outcome`, `said`, `sentence` |
-| `src/satz/scan.rs` | `satz scan <estate> --format json`: Checkov over `hcl_dir`, the report typed and held to the exit status — non-zero exactly when a check failed ([ADR 0035](adr/0035-security-is-a-destination-of-hints-on-the-estates-own-resources.md)) |
+| `src/satz/scan.rs` | `satz scan <estate> --format json`: Checkov over `hcl_dir`, the report typed and held to the exit status — non-zero exactly when a check failed ([ADR 0035](adr/0035-security-is-a-destination-of-hints-on-the-estates-own-resources.md)) | `args`, `scan` |
 | `src/satz/workload.rs` | workload packs and their pack sources through the CLI ([ADR 0024](adr/0024-workload-packs-are-a-tab-of-estate-and-a-workload-estate-has-no-presets-destination.md), [ADR 0030](adr/0030-pack-sources-are-satzs-and-the-window-adds-them-through-satz.md)): `sources` is `satz pack-source list --format json` typed as `PackSourcesReport`, each row's place a GitHub repository or a folder and a row naming both or neither refused; `add_source` and `remove_source` are `satz pack-source add` and `remove`, satz's stdout the answer and its stderr the refusal — a chosen folder is passed relative to the estate's directory where a relative path exists; `list` is `satz packs --source <name> --estate <the open estate> --format json` typed as `WorkloadPacksReport` — each row with what the pack declares (`PackParam` with its question's prompt and why, `PackListParam`, `PackExport` with its description) and every interface value it reads (`PackRead`) matched against that estate by satz, with the description of the export that gives it (satz's ADR 0100), and the interface folders the estate uses (`InterfaceFolder`: the name, the organization's estate that wrote it, its exports as `FolderExport`, each with its description); `list_local` is `satz packs --local --estate <the open estate> --format json`, the same report over the packs of `packs_dir` alone with no pack source read — no network, `sources` empty, a fetched pack `edited` or `not-checked` by its row's sha256; `get`, `update` and `detach` are `satz get-pack --source <name> --estate <the open estate>`, whose installed packs name the reads the estate does not give, `update-pack` (each pack from the source its `origin.toml` row names, only the ones fetched from one source with `--source`) and `detach-pack` with `--format json`, read from stdout by `SatzCli::json_stdout` with the exit status beside the report — `update-pack` exits non-zero when a pack needs attention, and the two are held together; `create_pack` writes a new pack of the repository's own, `packs_dir/<id>.satz` from `new_pack_text` — refused when the file is there or `new_pack_id` refuses the name — and formats it with `satz fmt`, removing it again when satz refuses it ([ADR 0031](adr/0031-the-pack-review-is-in-the-palette-and-a-new-pack-opens-in-the-systems-editor.md)); `publish` is `satz publish-pack <id> --source <name> --estate <the open estate> [--force] --format json` typed as `Published` — the repository's own pack copied into a folder source after `review-pack`'s bar and recorded as fetched from it (satz's ADR 0099) —, `folder_sources` the sources it writes, and `PublishRefusal::read` reads satz's refusal as another file at the target, the review bar, or anything else | `NewSource`, `NewPlace`, `Which`, `sources`, `add_source`, `remove_source`, `list`, `list_local`, `get`, `update`, `detach`, `publish`, `publish_argv`, `folder_sources`, `published_text`, `PublishRefusal`, `new_pack_id`, `new_pack_text`, `create_pack` |
 | `src/satz/mod.rs` | the capability ceiling — `Allow::STUDIO`, `read,write`, is the app's own session's — and the one error type of the driver; `SatzError::Printed` is satz output the app does not read, quoted | `Allow`, `SatzError` |
 | `src/agent.rs` | starting the agentic client on the open estate ([ADR 0020](adr/0020-the-agent-is-an-external-client-that-studio-configures-and-starts.md)): `locate` is the configured client's first word on `PATH`, told apart from a line naming none, and `start` runs it in the estate's directory through the one-shot script the terminal hand-off uses, the directory quoted as that script quotes it. The configuration that points it at the estate is satz's, `src/satz/mcp_config.rs` | `AgentError`, `DEFAULT_AGENT_COMMAND`, `locate`, `program`, `script_text`, `start` |
@@ -178,13 +186,22 @@ dialogs and folders from the view.
   started by `EstateHost` in `src/shell/mod.rs` with the `Arc<EstateSession>` and
   living as long as the estate is open: `Reload`, `RunCommand`, `RunNoticeCommand`,
   `CancelCommand`, `OpenInTerminal`, `Answer`, `AcceptDefaults`,
-  `WritePrerequisites`, `CommitEdit`, `AddPack`, `RemovePack`, `Entry` (`EntryOp`: `Add`, `Set`, `Remove`), `MergePresets`,
-  `ReviewPack`, `PlacePrivate`, `CloseReview`, `Packs`, `NewPack`, `PackSources`,
-  `CheckSignIn`, `ReadNeeded`, `InitRepository`, `Export`, `Close`,
-  `Switch`.
+  `WritePrerequisites`, `CommitEdit`, `AddPack`, `RemovePack`, `Entry` (`EntryOp`: `Add`, `Set`, `Remove`),
+  `MergePresets`, `ReviewPack`, `PlacePrivate`, `CloseReview`, `Packs`, `NewPack`,
+  `PackSources`, `CheckSignIn` (`satz_whoami`, for Apply's sign-in card), `ReadNeeded`,
+  `Scan`, `InitRepository`, `Export`, `Close`, `Switch`.
 
-A reporting command takes one `--format` and one `--out`, both required, and writes one
-file instead of printing (satz's ADR 0021). The app names the destination: the file the
+Beside the stores, `src/state/` holds `pace.rs` — the sentences the banner, the window
+title and Settings say about satz and satz-studio releases, `satz_notice` among them, as
+pure functions —, `install.rs` — satz's installer as the window runs it: the guard, the
+log, the cancel, and satz located again afterwards —, `toast.rs` — what the stores have
+to say to the operator, waiting to be shown — and `ansi.rs`, which removes escape
+sequences from the lines satz prints. `src/shell/placeholder.rs` is the card of a
+destination that works on an open estate, shown while none is open.
+
+A reporting command of the palette takes one `--format` and one `--out`, both required,
+and writes one file instead of printing (satz's ADR 0021); the commands `SatzCli::json_stdout`
+reads print their report on stdout. The app names the destination: the file the
 command's own `--out` field names, which is the estate's and stays, else one under
 `reports_dir()` — the app's directory in the system temporary directory — which
 `RunCommand` reads into the log after the streamed lines and removes. The palette writes
@@ -315,7 +332,7 @@ set the form carries, then the import, both through `SatzCli::run_in` and both s
 into `AppStore.import`.
 
 The SOURCE decides the shape and the shape decides the flags. `ImportOptions::argv`
-renders `--only`, `--exclude`, `--all`, `--on-collision`, `--customer-shortname`,
+renders `--from <shape>` for every shape, `--only`, `--exclude`, `--all`, `--on-collision`, `--customer-shortname`,
 `--output` and `--verbose` for a state document or a live scope, `--organization` for a
 state document and Terraform HCL — satz writes no estate from a state or a configuration
 that names no organization, nor from any `--wrap-all` import, without it, and refuses it
@@ -404,8 +421,9 @@ nowhere else.
    drawer's — a prerequisite the estate does not declare, a required argument the
    provider wants, raw HCL nobody has reviewed are data satz has and the app has no
    other way to learn. It is skipped when the front end already refused, whose message
-   the check would only repeat, and when the reload follows a write, whose check has
-   just run and whose messages are carried in. The same build runs after every commit
+   the check would only repeat, and when the write the reload follows carried messages
+   from its own check, which are folded in instead; a write whose check reported nothing
+   is checked again by the reload. The same build runs after every commit
    and on the top bar's Reload; no file watcher runs.
 
 The model is derived, never guessed: a key the schema does not know is `Unknown` and
@@ -457,8 +475,14 @@ holds other text.
 ### 4b. The write discipline
 
 Every writer takes `EstateSession::write_lock` first and holds it across the check and
-the rename: a view edit, an interview answer, a pack switched, the prerequisites
-written, a project added, a notice's `satz adopt`, a pack placed in the library. An agent that writes the
+the rename: a view edit, an interview answer, a pack switched, an entry added to a list
+param, the prerequisites written, a notice's `satz adopt`, a pack placed in the library
+and the merge (`satz_merge_presets`). The commands that write `packs_dir` take it too —
+`satz get-pack`, `update-pack`, `detach-pack`, `publish-pack` and a new pack
+(`workload::create_pack`) — and so do `satz pack-source add` and `remove`, which make
+satz rewrite the estate's `config.toml`; these run under the lock with no record and no
+check of the estate, their result being satz's own report or refusal. The lock is a
+mutex of the `EstateSession`, inside the app's process: an agent that writes the
 estate does it through its own `satz mcp`, outside this window and outside this lock, and
 the estate is re-read when the window comes back to the front.
 
@@ -472,7 +496,10 @@ A value edit, `Edit::ReplaceValue { node, value }` or `Edit::ReplaceParam { name
 value }`:
 
 1. `EditSession::open(path)` refuses a file that is not `.satz`, makes the path
-   absolute, and records the bytes, their sha256 and the `Cst`.
+   absolute, and records the bytes, their sha256 and the `Cst`. The estate coroutine's
+   `commit_edit` opens the session when the commit starts, under the write lock: the
+   bytes and the hash are the file's as read then, and the `node` of an
+   `Edit::ReplaceValue` is an index into the tree the view holds from the last reload.
 2. `EditSession::apply(edits)` renders each value with `render_value` in the
    `style_of` its node and splices it over the node's span only; a param the block does
    not bind is appended before its `}` as satz's `bind` appends it, and the params block
@@ -491,8 +518,10 @@ value }`:
    a refusal deletes the temp file and is `Rollback::Check` with every message
    re-pointed from the temp path to the real one (`Diagnostic::repoint`); a checker
    that could not run deletes it and is `CommitError::Satz`; the temp file is renamed
-   over the real one, which is read again and hashed; `Committed { path, sha256,
-   summary }` is the next session's snapshot.
+   over the real one, which is read again and hashed — a hash that is not the written
+   text's is `CommitError::Overwritten`; `Committed { path, sha256,
+   summary }` is the next session's snapshot. The hash on disk is compared once, before
+   the temp file is written.
 
 `McpChecker` calls `satz_transpile_check {estate}` over the session and types its
 `CompileSummary`; `CliChecker` runs `satz --config <dir> transpile <path> --check
@@ -517,7 +546,8 @@ A delegated write is satz's own writer on the real file: an entry of a list with
 an answer or a `oneof` choice is `satz_interview`, a pack switched on is `satz_add_preset` — its gate bound true, an
 option's siblings false, its line uncommented or written where the pack graph places
 it, the map's as much as any other — and a pack switched off is `satz_remove_preset`,
-which binds the gate false and leaves the line; `satz_update_prerequisites
+which binds the gate false and leaves the line; an entry of a list a pack declares is
+`satz_add_entry`; `satz_update_prerequisites
 {report_only: false}` writes the roles and APIs the estate lacks. `Snapshot::take(path)`
 records the bytes before the call, and `Snapshot::delegate(call, &dyn Checker)` runs the
 call and decides what stands, whatever the call comes to (`Delegated`):
@@ -532,6 +562,9 @@ call and decides what stands, whatever the call comes to (`Delegated`):
   that is the same is `Restore::Untouched`; a write-back that fails is `Restore::Failed`
   with its path. A tool that refuses has not necessarily written nothing, so the
   comparison runs on every refusal.
+
+Writing the recorded bytes back is a plain write over the real file (`std::fs::write`),
+not a temp file and a rename, and the record is of the main file alone.
 
 `NotLanded::message` is what the operator reads: satz's sentence (or the tool's name
 and the error), followed, when the bytes were put back, by "satz refused and had
@@ -553,7 +586,8 @@ estate file, so a record of the estate file alone cannot put the estate back —
 it over a repointed fork would point the estate at the changed upstream pack — and
 satz runs it only inside a git work tree, whose history is its undo. It still runs under
 the write lock and is followed by a reload; the palette's `merge-presets` reports only.
-`EstateDir::estates` never lists a checked temp file; `.gitignore` carries the suffix.
+`EstateDir::estates` never lists a checked temp file; this repository's `.gitignore`
+carries the suffix, an estate's does not.
 
 ### 4c. The agent handoff
 
@@ -603,7 +637,7 @@ estate and starts it; nothing is remembered between sessions.
 
 ## 5. Deployment and CI
 
-`Dioxus.toml` names the bundle identity and the six files every bundle carries,
+`crates/satz-studio/Dioxus.toml` names the bundle identity and the six files every bundle carries,
 `LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.md` (the license text of every crate the app is built from), `LICENSE-Geist` (the typeface's), `LICENSE-dioxus-components` (the component library's) and `LICENSE-satz-tree-sitter` (the vendored grammar's) (`bundle.resources`, which dx resolves against the directory it runs in — the
 repository root — and copies under the file name alone, so no two may share one); `dx bundle --release --platform desktop` produces the
 bundle per OS, and `.github/workflows/release.yml` runs it on a release tag (the README's
@@ -635,53 +669,36 @@ exists, so no update check reaches GitHub while the tests drive satz. `platforms
 `windows-2022`) runs the same formatting, clippy, test and build steps on the same
 events, and neither the harness nor the license check; on Windows a PowerShell step does what `scripts/install-satz.sh` does, through
 satz's `satz-installer.ps1`: the sidecar check, the run the app makes (`powershell -File`,
-`SATZ_INSTALL_DIR`, `SATZ_NO_MODIFY_PATH=1`), the `MIN_SATZ` floor and the satz config. macOS is Apple silicon alone: `macos-15-intel` is the most expensive
-runner in the catalog and ran the same code on the same OS beside `macos-15` — the
-difference is the architecture, and nothing here is architecture-dependent, the webview
-and the satz binary being the platform's rather than the badge's.
-`release.yml` does not build it either: macOS is Apple silicon in both, and an Intel Mac
-gets no bundle. Linux and Windows are unchanged and x86_64 — this is about the Mac.
+`SATZ_INSTALL_DIR`, `SATZ_NO_MODIFY_PATH=1`), the `MIN_SATZ` floor and the satz config. macOS is Apple silicon alone, in CI and in `release.yml`
+([ADR 0016](adr/0016-macos-is-apple-silicon-alone.md)): an Intel Mac gets no bundle.
+Linux and Windows are x86_64.
 A `schedule:` trigger runs both jobs once a day on `main` (05:17 UTC), so a satz release
 that breaks the app is seen the day it ships rather than on the next pull request, and so
-is a toolchain or runner-image change. The trigger needs no token from the satz
+is a toolchain or runner-image change. On that run alone `core` also runs
+`scripts/check-newest-satz.sh`: the newest satz release's own files through the vendored
+grammar and the document layer (`tests/grammar_pin.rs`, `tests/cst_roundtrip.rs`,
+`tests/cst_tree.rs`), so a form satz adds to the language is seen before the pin moves.
+The trigger needs no token from the satz
 repository. A scheduled run whose jobs fail runs a third job, `report`, the only one with
 a write permission (`issues: write`): it opens the issue "The daily CI run against the
 newest satz release failed" with the run's link, or comments on it while it is open, so
 a breakage that lasts several days is one issue. GitHub disables a schedule in a
 repository with no activity for 60 days; the Actions tab then offers to enable it again.
 `.github/workflows/names-gate.yml` runs `scripts/check-names.sh` over
-the tree and over the commits a pull request adds, or the push to `main` that merges it.
+the tree and over the commits a pull request adds, or the push to `main` that merges it,
+and `scripts/check-wording.sh` over the tree.
+
+`scripts/move-pin.sh <tag>` moves the satz pin and what moves with it: the submodule
+`vendor/satz`, the vendored grammar to the commit that satz names
+(`tests/grammar_pin.rs` holds the two together) and the recorded reports under
+`crates/satz-studio-core/tests/fixtures/` that one satz command writes. It commits
+nothing.
 
 ## 6. Decisions
 
-| record | decision |
-|---|---|
-| [0001](adr/0001-dioxus-desktop-on-the-webview-renderer.md) | Dioxus 0.7 desktop on the webview renderer — its Material 3 part superseded by 0034 |
-| [0002](adr/0002-a-separate-repository-with-satz-pinned-once.md) | a separate repository; satz pinned once, as the submodule; the binary required at `MIN_SATZ` |
-| [0003](adr/0003-the-document-layer-is-the-tree-sitter-grammar.md) | the document layer is the tree-sitter grammar, vendored and built in; satz-core stays the authority on meaning |
-| [0004](adr/0004-claude-natively-other-providers-adapt-into-its-message-model.md) | Claude natively: the Messages API wire types are the app's message model; other providers adapt into it — superseded by 0020 |
-| [0005](adr/0005-tool-approval-by-mcp-annotation-and-the-capability-ceiling.md) | tool approval by the MCP annotations satz declares; the capability ceiling stays satz's — the approval card superseded by 0020, the ceiling the agent's configuration alone since 0021 |
-| [0006](adr/0006-apply-and-bootstrap-run-in-the-users-terminal.md) | `apply` and `bootstrap` run in the user's terminal, never with `-auto-approve` |
-| [0007](adr/0007-pack-rows-are-derived-from-the-estate-file.md) | superseded by 0018 — pack rows derived from the estate file, the questions report and the resolved params |
-| [0008](adr/0008-transcripts-live-outside-the-estate.md) | transcripts live under the app's data directory, never inside an estate — superseded by 0020 |
-| [0009](adr/0009-refusal-fallbacks-are-on-by-default.md) | refusal fallbacks are on by default, off by a Settings switch — superseded by 0020 |
-| [0010](adr/0010-claude-code-as-the-subscription-backend.md) | Claude Code as the subscription backend: the installed CLI driven over stdio, the estate's satz MCP server, the app's own approval card — superseded by 0020 |
-| [0011](adr/0011-the-licence-is-apache-2-0.md) | the license is Apache 2.0, with `NOTICE` for the material bundled under other terms |
-| [0012](adr/0012-migrate-hands-off-to-the-terminal.md) | `migrate` hands off to the terminal with `apply` and `bootstrap`; `bootstrap --dry-run` is a check that runs in the app |
-| [0013](adr/0013-the-claude-code-stream-log-is-verbatim-off-by-default-and-bounded.md) | the Claude Code stream log is verbatim, off by default, one file per conversation, and bounded to ten files of 16 MiB — superseded by 0020 |
-| [0014](adr/0014-a-newer-satz-is-a-notice-and-the-app-looks-for-releases.md) | a satz newer than the build runs and is a notice, not a gate; the app looks for releases of itself and of satz once per launch and says so in the window title, the banner and Settings |
-| [0015](adr/0015-the-packs-view-draws-the-dependency-tree-the-packs-declare.md) | superseded by 0018 — the dependency tree the packs declare with `ask_when`, drawn as tree blocks in the grid with connectors in CSS |
-| [0016](adr/0016-macos-is-apple-silicon-alone.md) | macOS is Apple silicon alone, in CI and in the release; Linux and Windows stay x86_64 |
-| [0017](adr/0017-a-release-is-cargo-release-on-main.md) | a release is `cargo release` on `main`: the version bump is the one commit that lands without a pull request |
-| [0018](adr/0018-the-packs-view-shows-satzs-pack-graph.md) | the Presets view shows satz's pack graph (`satz_presets`) and switches a pack with `satz_add_preset` and `satz_remove_preset`; the app derives no pack row and no dependency |
-| [0019](adr/0019-the-pack-review-runs-the-cli-and-places-a-private-pack-as-a-local-fork.md) | the pack review runs `satz review-preset` through the CLI with the estate's config; a private pack is placed as `<stem>.local.satz`, never over other text; upstream is a pull request by hand |
-| [0020](adr/0020-the-agent-is-an-external-client-that-studio-configures-and-starts.md) | the app runs no model: the Agent destination writes the estate's `satz mcp` configuration for an external client and starts it — superseding 0004, 0008, 0009, 0010 and 0013, and amending 0005 |
-| [0021](adr/0021-the-settings-ceiling-is-the-agents-and-studio-writes-at-its-own.md) | the Settings ceiling is the external agent's alone; the app's own `satz mcp` runs at `read,write`; the Agent view shows the ceiling on disk beside the setting and offers Replace where they differ |
-| [0022](adr/0022-the-mcp-root-is-the-one-satz-mcp-config-renders.md) | the root of the app's own `satz mcp` is the one `satz mcp-config` renders — the estate's config directory — for the window and every client alike |
-| [0023](adr/0023-the-interfaces-tab-reads-and-writes-through-the-cli.md) | the Interfaces tab reads `satz interfaces` through the CLI; the interface plane's MCP tools are paused. Its write half, `satz add-project`, went with the command (satz ADR 0075) |
-| [0024](adr/0024-workload-packs-are-a-tab-of-estate-and-a-workload-estate-has-no-presets-destination.md) | the destination is Presets; workload packs are the fourth tab of Estate, read through the CLI against a source the operator names and never unasked; the `use` line as `Edit::AddUse`, superseded by 0038; a workload estate — satz's presets report names an interface and holds no pack — has no Presets destination |
-| [0034](adr/0034-the-window-is-built-from-the-dioxus-component-library.md) | the window is built from the Dioxus component library and takes its look — its components, theme, Lucide icons and the Geist typeface; the app's own parts are built from library parts; the app is run through `dx` — superseding the Material 3 part of 0001 |
-| [0038](adr/0038-the-app-writes-no-use-line-and-shows-the-one-satz-names.md) | the app writes no `use` line: a pack here the estate does not use shows satz's `use_line` with Copy and the estate file's Edit, for its author to write; `Edit::AddUse` is gone and New pack only writes and opens the file |
+The records are in [`adr/`](adr/README.md), and its `README.md` is the one index: every
+record with its status and the record that supersedes it. The sections above link the
+record behind each part they describe.
 
 ## 7. Not built, and why
 

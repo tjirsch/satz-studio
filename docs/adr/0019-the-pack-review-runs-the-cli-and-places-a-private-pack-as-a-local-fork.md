@@ -1,6 +1,6 @@
 # 0019 — the pack review runs the CLI, and a private pack is placed as a `.local.satz`
 
-- **Status:** accepted; where the review lives is [ADR 0031](0031-the-pack-review-is-in-the-palette-and-a-new-pack-opens-in-the-systems-editor.md) — an entry of the commands palette
+- **Status:** accepted; where the review lives is [ADR 0031](0031-the-pack-review-is-in-the-palette-and-a-new-pack-opens-in-the-systems-editor.md) — an entry of the commands palette; the command is `satz review-preset` in the pinned satz, where `review-pack` judges a workload pack; the session's root is [ADR 0022](0022-the-mcp-root-is-the-one-satz-mcp-config-renders.md)'s, and `session_root` is gone with the common-prefix root
 - **Date:** 2026-09-21
 - **Deciders:** the maintainer
 

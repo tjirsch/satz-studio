@@ -1,6 +1,6 @@
 # 0003 — the document layer is the tree-sitter grammar
 
-- **Status:** accepted
+- **Status:** accepted; amended 2026-11-29 — the vendored parser moves with the pin and a test holds it there (see the amendment below)
 - **Date:** 2026-09-13
 - **Deciders:** the maintainer
 
@@ -91,3 +91,13 @@ grammar repository, never worked around in the app.
   comment nodes, built into the crate from a public tree; `COMMIT` says which grammar.
 - **Bad:** a manual refresh step and a copy of generated code in the tree; a C compile
   in the build.
+
+## Amendment (2026-11-29) — the grammar moves with the pin
+
+The vendored parser is not refreshed by hand on its own. `scripts/move-pin.sh <tag>` moves
+the submodule and runs `scripts/sync-grammar.sh` at the grammar commit that satz names,
+and `crates/satz-studio-core/tests/grammar_pin.rs` fails while `COMMIT` and that commit
+differ. The daily CI run reads the newest satz release's own files through the grammar and
+the document layer (`scripts/check-newest-satz.sh`), so a form satz adds to the language
+is a failed run the day it ships. Option C's "nothing fails while the copy is behind" holds
+no longer; the rest of this record stands.

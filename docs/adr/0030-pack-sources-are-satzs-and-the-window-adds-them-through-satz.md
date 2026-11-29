@@ -1,6 +1,6 @@
 # 0030 — pack sources are satz's, and the window adds and removes them through satz
 
-- **Status:** accepted
+- **Status:** accepted; the sources' own card and the update without `--source` superseded by [ADR 0031](0031-the-pack-review-is-in-the-palette-and-a-new-pack-opens-in-the-systems-editor.md) — a one-line summary with a Manage dialog, and `satz update-pack --all --source <name>`
 - **Date:** 2026-11-20
 - **Deciders:** the maintainer
 

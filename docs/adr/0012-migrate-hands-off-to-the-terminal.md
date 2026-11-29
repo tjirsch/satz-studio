@@ -1,6 +1,6 @@
 # 0012 — `migrate` hands off to the terminal, with `apply` and `bootstrap`
 
-- **Status:** accepted
+- **Status:** accepted; the destination it calls Deploy is Apply since [ADR 0028](0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md)
 - **Date:** 2026-09-16
 - **Deciders:** the maintainer
 

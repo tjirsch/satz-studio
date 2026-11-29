@@ -1,6 +1,6 @@
 # 0011 — the licence is Apache 2.0
 
-- **Status:** accepted
+- **Status:** accepted; amended 2026-11-29 — what is bundled, what the bundles carry and what is checked (see the amendment below)
 - **Date:** 2026-09-15
 - **Deciders:** the maintainer
 
@@ -103,3 +103,22 @@ The repository is licensed under the Apache License 2.0.
   and leave it; the convention exists for libraries published on crates.io, and neither
   crate is published; two licence files, and a `NOTICE` whose obligations depend on
   which arm the redistributor chose.
+
+## Amendment (2026-11-29) — what is bundled, carried and checked
+
+Three statements of this record hold no longer; the license and the reasoning stand.
+
+- **What is bundled.** `NOTICE` lists the Geist typeface
+  (`crates/satz-studio/assets/fonts/`, OFL-1.1), the Dioxus component library's components
+  and theme ([ADR 0034](0034-the-window-is-built-from-the-dioxus-component-library.md)), the vendored grammar and the tree-sitter runtime
+  headers beside it, and satz's own `NOTICE` verbatim at its end. The Material Symbols
+  font is not in the repository.
+- **What a bundle carries.** `resources` in `crates/satz-studio/Dioxus.toml` puts
+  `LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.md` and the license texts of the typeface,
+  the component library and the grammar into every bundle, and `release.yml` compares
+  each of them inside the macOS bundle with the file in the tree.
+- **What is checked.** `crates/satz-studio-core/tests/notice.rs` holds the copy of satz's
+  `NOTICE` to the submodule's. `THIRD-PARTY-LICENSES.md` carries the license texts of the
+  crates, generated from `Cargo.lock` by `scripts/update-third-party-licenses.sh`, and
+  `ci.yml` runs it with `--check`. The `NOTICE` lines for material that is not a crate
+  are kept by hand, and review is what holds them.

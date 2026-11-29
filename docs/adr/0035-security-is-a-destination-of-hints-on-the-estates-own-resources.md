@@ -1,6 +1,6 @@
 # 0035 — Security is a destination of hints on the estate's own resources
 
-- **Status:** accepted
+- **Status:** accepted; every primary destination is a step since [ADR 0037](0037-estate-is-a-step-of-the-path-before-apply.md)
 - **Date:** 2026-11-22
 - **Deciders:** the maintainer
 

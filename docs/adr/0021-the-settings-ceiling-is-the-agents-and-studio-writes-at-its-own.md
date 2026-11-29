@@ -1,6 +1,6 @@
 # 0021 — the Settings ceiling is the agent's, and satz-studio's own session runs at the ceiling its buttons need
 
-- **Status:** accepted
+- **Status:** accepted; the tools it names `satz_add_pack` and `satz_remove_pack` are `satz_add_preset` and `satz_remove_preset` in the pinned satz
 - **Date:** 2026-09-24
 - **Deciders:** the maintainer
 

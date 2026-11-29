@@ -1,7 +1,8 @@
 # 0014 — a newer satz is a notice, and the app looks for releases of itself and of satz
 
 - **Status:** accepted; amended 2026-09-27 — the two facts are the window title's, the
-  banner's and Settings', not chips in the top bar (see the amendment below)
+  banner's and Settings', not chips in the top bar; amended 2026-11-29 — the app runs satz's
+  installer where no satz is found (see the amendments below)
 - **Date:** 2026-09-16
 - **Deciders:** the maintainer
 
@@ -150,3 +151,12 @@ estate and about the versions has one place. The two facts stand in the window t
 which cannot be clicked; the actions are Settings' — the release page, `satz self-update`,
 "Check only" and "Look for a satz-studio update" — and the notice banner offers the
 satz-studio release while it names a newer satz. Nothing else in the decision changes.
+
+## Amendment — 2026-11-29: the app runs satz's installer
+
+`satz self-update` is not the only way satz is updated from the window.
+`crates/satz-studio-core/src/satz/install.rs` runs satz's own installer — the shell script
+on macOS and Linux, the PowerShell script on Windows — where no satz is found, and on
+Windows for an update as well. The installer and its SHA-256 sidecar are the assets of one
+release, and the script runs only after its hash matches. What this record decides about
+`MIN_SATZ` and the two lookups stands.

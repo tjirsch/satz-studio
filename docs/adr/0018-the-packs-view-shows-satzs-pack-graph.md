@@ -1,6 +1,6 @@
 # 0018 — the Packs view shows satz's pack graph
 
-- **Status:** accepted
+- **Status:** accepted; the tools are `satz_presets`, `satz_add_preset` and `satz_remove_preset` in the pinned satz, where `satz_packs` is the workload packs' report, and the view is the Presets destination since [ADR 0029](0029-presets-and-packs-are-two-destinations.md)
 - **Date:** 2026-09-21
 - **Deciders:** the maintainer
 

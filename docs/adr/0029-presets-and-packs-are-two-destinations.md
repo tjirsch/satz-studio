@@ -1,6 +1,6 @@
 # 0029 — presets and packs are two destinations, entries are added from their declaration, and a workload estate starts from its interface folders
 
-- **Status:** accepted
+- **Status:** accepted; the path and the count of destinations amended by [ADR 0035](0035-security-is-a-destination-of-hints-on-the-estates-own-resources.md) (Security) and [ADR 0037](0037-estate-is-a-step-of-the-path-before-apply.md) (Estate is a step, before Apply)
 - **Date:** 2026-11-19
 - **Deciders:** the maintainer
 

@@ -1,6 +1,6 @@
 # 0027 — Documents is a destination of its own, and the rail is full
 
-- **Status:** accepted; the rail is no longer full — Checks and Deploy became one destination ([ADR 0028](0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md))
+- **Status:** accepted; the rail is no longer full — Checks and Deploy became one destination ([ADR 0028](0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md)), which also moved the compliance reports to Documents; which destinations there are, and in what order, is [ADR 0037](0037-estate-is-a-step-of-the-path-before-apply.md)'s
 - **Date:** 2026-11-18
 - **Deciders:** the maintainer
 

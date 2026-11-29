@@ -94,6 +94,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 bash scripts/e2e.sh
 bash scripts/check-names.sh
+bash scripts/check-wording.sh
 bash scripts/update-third-party-licenses.sh --check   # cargo-about at the version the script names
 ```
 
@@ -102,7 +103,12 @@ satz's own checkout and is formatted by satz. Clippy denies warnings, so a warni
 fails the build. `scripts/e2e.sh` is the verification harness
 ([`docs/verification.md`](docs/verification.md)): the installed satz is at least
 `MIN_SATZ`, the end-to-end tests of the core crate pass against it, and the app
-builds.
+builds through `dx build`. CI runs it as `bash scripts/e2e.sh --ci`, which leaves the
+`dx build` out, and builds the app with `cargo build -p satz-studio --locked` in a step
+of its own; the `dx` build with the component library's stylesheets runs here, on your
+machine, and in `release.yml` on a tag. `scripts/check-wording.sh` holds labels,
+messages, docs and comments to satz's glossary, by the patterns in
+`scripts/check-wording.txt`.
 
 `ci.yml` runs the Linux job and the macOS and Windows jobs on every pull request, on
 the push to `main` that merges it, on a release tag and by hand — a branch push alone
@@ -112,7 +118,7 @@ runs once a day on `main` against the newest satz release, so a satz release tha
 breaks the app is seen the day it ships; a failed daily run opens an issue, or
 comments on the one still open.
 `names-gate.yml` runs the privacy gate over the tree and over the commits a pull
-request or the push to `main` adds.
+request or the push to `main` adds, and the wording check over the tree.
 
 ## Releasing
 
@@ -145,7 +151,8 @@ whose author or committer is not a GitHub noreply
 address (`<id>+<user>@users.noreply.github.com` — turn on "keep my email address
 private" in your GitHub settings).
 
-Enable the hooks once per clone, so the gate runs before a commit exists:
+Enable the hooks once per clone, so the gate and the wording check run before a commit
+exists:
 
 ```sh
 git config core.hooksPath .githooks
@@ -194,6 +201,11 @@ bash scripts/update-third-party-licenses.sh
 `ci.yml` runs the script with `--check` and fails on a stale file. A dependency under a
 license `about.toml` does not accept fails the script, naming the crate; whether to accept
 that license is the maintainer's decision, not the pull request's.
+
+`scripts/move-pin.sh <tag>` moves the `vendor/satz` pin: the submodule, the vendored
+grammar at the commit that satz names, and the recorded reports under
+`crates/satz-studio-core/tests/fixtures/`. `MIN_SATZ` stays where it is unless the app
+starts using something that satz release introduced.
 
 A change that moves the `vendor/satz` pin and changes satz's own `NOTICE` copies the new
 `vendor/satz/NOTICE` over the text under "The NOTICE of satz" at the end of

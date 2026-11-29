@@ -1,6 +1,6 @@
 # 0032 — an estate is an organization's or a workload estate, and a pack shows its declarations
 
-- **Status:** accepted
+- **Status:** accepted; Details replaced by [ADR 0039](0039-a-link-leads-to-a-place-in-another-view-and-a-pack-row-opens-its-params.md) — "Params (n)" beside the interfaces, as tables across the row
 - **Date:** 2026-11-20
 - **Deciders:** the maintainer
 
