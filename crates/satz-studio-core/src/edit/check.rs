@@ -10,6 +10,7 @@
 //! which is what `--config` names — so that directory is what it resolves against, not the
 //! directory of the `.satz` file being checked.
 
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::{CheckFailure, CheckFuture, Checker};
 use crate::diag::{DiagSource, Diagnostic, parse_satz_output};
 use crate::satz::reports::{CompileSummary, Finding, Refusal};
-use crate::satz::{CliLine, EstateSession, SatzCli, SatzError, ToolOutcome};
+use crate::satz::{CliLine, EstateSession, SatzCli, SatzError, ToolOutcome, timeout};
 
 /// `satz_transpile_check {estate: <path>}` on the session's `satz mcp`. A refusal's
 /// messages are its `structuredContent`; a refusal that carries none is read from the
@@ -38,11 +39,11 @@ impl Checker for McpChecker {
                 "estate".to_string(),
                 serde_json::Value::String(estate.to_string()),
             );
-            let outcome = self
-                .session
-                .tool("satz_transpile_check", args)
-                .await
-                .map_err(CheckFailure::Failed)?;
+            let outcome = in_time(
+                "`satz_transpile_check`",
+                self.session.tool("satz_transpile_check", args),
+            )
+            .await?;
             if outcome.is_error {
                 return Err(match mcp_refusal(&base, &outcome) {
                     Ok(diags) => CheckFailure::Refused(diags),
@@ -54,6 +55,19 @@ impl Checker for McpChecker {
                 .map_err(CheckFailure::Failed)
         })
     }
+}
+
+/// A check's call to satz, held to [`timeout::CHECK`]: the write lock is held while it
+/// runs, so a satz that does not answer is a failed check — which rolls the write back —
+/// rather than a lock no later writer gets. `what` names the call in the message.
+async fn in_time<T>(
+    what: &str,
+    call: impl Future<Output = Result<T, SatzError>>,
+) -> Result<T, CheckFailure> {
+    timeout::within(timeout::CHECK, what, call)
+        .await
+        .and_then(|answer| answer)
+        .map_err(CheckFailure::Failed)
 }
 
 /// The messages of a refused `satz_transpile_check`: the messages its structured
@@ -101,11 +115,11 @@ impl Checker for CliChecker {
                 }
                 lines
             });
-            let status = self
-                .cli
-                .run(&args, tx, CancellationToken::new())
-                .await
-                .map_err(CheckFailure::Failed)?;
+            let status = in_time(
+                "`satz transpile --check`",
+                self.cli.run(&args, tx, CancellationToken::new()),
+            )
+            .await?;
             let lines = collect.await.map_err(|e| {
                 CheckFailure::Failed(SatzError::Io {
                     context: "collecting the output of `satz transpile --check`".to_string(),
@@ -247,6 +261,27 @@ mod tests {
         assert!(matches!(
             cli_verdict(true, "transpile --check: OK", "", Path::new(BASE)),
             Err(CheckFailure::Failed(SatzError::Json { .. }))
+        ));
+    }
+
+    /// A satz that never answers a check is a failed check at the limit — the failure
+    /// that rolls the write back — and its message names the call and the time. The
+    /// clock is paused: the limit passes without the test waiting for it.
+    #[tokio::test(start_paused = true)]
+    async fn a_check_satz_never_answers_is_a_failure_naming_the_call_and_the_time() {
+        let never = std::future::pending::<Result<(), SatzError>>();
+        match in_time("`satz_transpile_check`", never).await {
+            Err(CheckFailure::Failed(e @ SatzError::TimedOut { .. })) => assert_eq!(
+                e.to_string(),
+                "satz did not answer `satz_transpile_check` within 120 seconds"
+            ),
+            other => panic!("expected a timed-out check, got {other:?}"),
+        }
+        // an answer in time is passed through, a failure included
+        assert!(matches!(in_time("x", async { Ok(1) }).await, Ok(1)));
+        assert!(matches!(
+            in_time("x", async { Err::<(), _>(SatzError::Cancelled) }).await,
+            Err(CheckFailure::Failed(SatzError::Cancelled))
         ));
     }
 

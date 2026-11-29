@@ -23,14 +23,14 @@ use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::{Card, CardHeader};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::item::{
-    Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
 };
 use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
 use crate::state::{
     AppStore, AppStoreStoreExt, EstateAction, EstateStoreStoreExt, PackOp, SourceOp,
 };
-use crate::widgets::{Field, HelpButton};
+use crate::widgets::{ActionRow, Field, HelpButton};
 
 /// The kinds of source the form adds, in the order their buttons stand.
 const KINDS: [&str; 2] = ["github", "folder"];
@@ -210,11 +210,11 @@ pub fn PackSourcesCard(
                                 row.location()
                             };
                             rsx! {
-                                Item {
+                                ActionRow {
                                     key: "{row.name}",
                                     size: ItemSize::Sm,
-                                    "data-selected": if chosen { "true" } else { "false" },
-                                    onclick: move |_| {
+                                    selected: chosen,
+                                    onaction: move |_| {
                                         if !busy {
                                             handle.send(EstateAction::Packs(PackOp::List(list_name.clone())));
                                             sheet.set(Sheet::Closed);
@@ -232,6 +232,8 @@ pub fn PackSourcesCard(
                                             title: "Update the packs fetched from {row.name}",
                                             "aria-label": "Update the packs fetched from {row.name}",
                                             disabled: busy,
+                                            // the button's own key and click stay the button's
+                                            onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                                             onclick: move |e: MouseEvent| {
                                                 e.stop_propagation();
                                                 handle.send(EstateAction::Packs(PackOp::Update {
@@ -249,6 +251,7 @@ pub fn PackSourcesCard(
                                                 title: "Remove the pack source",
                                                 "aria-label": "Remove the pack source",
                                                 disabled: busy,
+                                                onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                                                 onclick: move |e: MouseEvent| {
                                                     e.stop_propagation();
                                                     confirm_remove.call(remove_name.clone());

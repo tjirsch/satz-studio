@@ -37,7 +37,7 @@ use satz_studio_core::satz::{CliLine, EstateSession, ImportReport, QuestionsForm
 use satz_studio_core::settings::Settings;
 
 pub use ansi::strip_ansi;
-pub use app_actions::{AppAction, app_coroutine, run_line, update_refused};
+pub use app_actions::{AppAction, app_coroutine, run_line, satz_path_refused, update_refused};
 pub use estate_actions::{
     EntryOp, EstateAction, PackOp, SourceOp, command_line, edit_file, estate_coroutine, quote,
     reports_dir,
@@ -318,7 +318,8 @@ impl std::fmt::Debug for OpenEstate {
 }
 
 /// Everything about the open estate that the views read. Reset when an estate opens
-/// and when it closes; written by the estate coroutine only.
+/// and when it closes; written by the estate coroutine only, but for `configuring`, which
+/// the Agent view holds while its task writes a client's configuration.
 #[derive(Store, Default)]
 pub struct EstateStore {
     pub model: Option<Arc<EstateModel>>,
@@ -365,8 +366,9 @@ pub struct EstateStore {
     /// the pack the Presets view reviewed last with `satz review-preset`, or why its review
     /// failed; its messages stand in the drawer beside the estate's own until it is closed
     pub review: Option<PackReviewState>,
-    /// a review or a placement is running
-    pub reviewing: bool,
+    /// the review or the placement that is running, in the words [`close_refusal`] says
+    /// it in ("a pack is being reviewed"); `None` when none is
+    pub reviewing: Option<&'static str>,
     /// what the estate publishes, from `satz interfaces` at every reload — or satz's
     /// reason it could not say; `None` until the first reload has asked
     pub interfaces: Option<Result<InterfacesReport, String>>,
@@ -402,8 +404,15 @@ pub struct EstateStore {
     /// what satz said to the last `satz publish-pack`: its report when the pack was
     /// published, its refusal as it said it; `None` while one runs and before the first
     pub pack_publish: Option<Result<satz_studio_core::satz::reports::Published, String>>,
-    /// a list, a fetch, an update, a detach or a publish is running
-    pub packs_busy: bool,
+    /// the pack command that is running — a list, a fetch, an update, a detach, a publish,
+    /// a new pack, a pack source read or changed — in the words [`close_refusal`] says it
+    /// in ("a pack is being fetched"); `None` when none is
+    pub packs_busy: Option<&'static str>,
+    /// the client whose configuration `satz mcp-config --write` is writing, by its label;
+    /// `None` when none is written. The one field the Agent view sets rather than the
+    /// estate coroutine: its write runs in a task of the view, and this is what keeps a
+    /// second write from starting and the estate from being closed under the first
+    pub configuring: Option<&'static str>,
     /// who is signed in on this machine and what the estate's live commands run as, as
     /// `satz_whoami` answered — or why it could not; `None` until it has been asked,
     /// which the Apply destination does: the check mints a token, a network call
@@ -835,33 +844,66 @@ pub fn estate_presets(app: Store<AppStore>) -> Option<bool> {
     presets_of(app.estate().model().read().as_deref().map(|m| &m.packs))
 }
 
-/// What keeps the open estate from being closed or switched: the command that is running
-/// in it, named. Closing unmounts the estate's coroutine, which drops the running task
-/// and kills its satz with no check and no restore, so the window refuses until the
-/// command has ended or was cancelled. `None` when nothing runs.
-pub fn close_refusal(
-    running: bool,
-    last_command: Option<&str>,
-    writing: Option<&str>,
-) -> Option<String> {
-    let what = if running {
-        last_command.unwrap_or("a command")
-    } else {
-        writing?
+/// What is in flight on the open estate, as [`close_refusal`] reads it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InFlight<'a> {
+    /// a command is running ([`EstateStore::running`])
+    pub running: bool,
+    /// its command line ([`EstateStore::last_command`]), which stays after it has ended
+    pub last_command: Option<&'a str>,
+    /// the write in flight on the estate file ([`EstateStore::writing`])
+    pub writing: Option<&'a str>,
+    /// the pack command that is running ([`EstateStore::packs_busy`])
+    pub packs: Option<&'a str>,
+    /// the pack review or placement that is running ([`EstateStore::reviewing`])
+    pub review: Option<&'a str>,
+    /// the client whose configuration is being written ([`EstateStore::configuring`])
+    pub configuring: Option<&'a str>,
+}
+
+/// What keeps the open estate from being closed or switched, named: the command that is
+/// running in it, the write in flight on its file, a pack command, a pack review or
+/// placement, or the write of a client's configuration. Closing unmounts the estate's
+/// coroutine and the views, which drops the running task and kills its satz with no
+/// check and no restore, so the window refuses until what runs has ended — or, for a
+/// command, was cancelled. A running command is the one named where several run, since
+/// Cancel reaches it. `None` when nothing runs.
+pub fn close_refusal(now: &InFlight) -> Option<String> {
+    if now.running {
+        let what = now.last_command.unwrap_or("a command");
+        return Some(format!(
+            "{what} is running: the estate stays open until it has ended. Cancel stops it."
+        ));
+    }
+    if let Some(what) = now.writing {
+        return Some(format!(
+            "{what} is running: the estate stays open until it has ended. Cancel stops it."
+        ));
+    }
+    let what = match (now.packs, now.review, now.configuring) {
+        (Some(packs), _, _) => packs.to_string(),
+        (None, Some(review), _) => review.to_string(),
+        (None, None, Some(client)) => {
+            format!("the configuration of {client} is being written")
+        }
+        (None, None, None) => return None,
     };
     Some(format!(
-        "{what} is running: the estate stays open until it has ended. Cancel stops it."
+        "{what}: the estate stays open until that has ended."
     ))
 }
 
 /// [`close_refusal`] of the open estate as it stands.
 pub fn close_refusal_now(app: Store<AppStore>) -> Option<String> {
     let estate = app.estate();
-    close_refusal(
-        estate.running().cloned(),
-        estate.last_command().read().as_deref(),
-        estate.writing().read().as_deref(),
-    )
+    close_refusal(&InFlight {
+        running: estate.running().cloned(),
+        last_command: estate.last_command().read().as_deref(),
+        writing: estate.writing().read().as_deref(),
+        packs: estate.packs_busy().cloned(),
+        review: estate.reviewing().cloned(),
+        configuring: estate.configuring().cloned(),
+    })
 }
 
 #[cfg(test)]
@@ -1024,23 +1066,81 @@ mod tests {
     #[test]
     fn an_estate_is_not_closed_while_a_command_or_a_write_runs() {
         let adopt = "satz --config /estates/acme adopt C0example.satz --execute --import";
-        assert_eq!(close_refusal(false, Some(adopt), None), None);
-        assert_eq!(close_refusal(false, None, None), None);
-        let running = close_refusal(true, Some(adopt), None).unwrap();
+        let ended = InFlight {
+            last_command: Some(adopt),
+            ..InFlight::default()
+        };
+        assert_eq!(close_refusal(&ended), None);
+        assert_eq!(close_refusal(&InFlight::default()), None);
+        let running = close_refusal(&InFlight {
+            running: true,
+            ..ended
+        })
+        .unwrap();
         assert_eq!(
             running,
             format!(
                 "{adopt} is running: the estate stays open until it has ended. Cancel stops it."
             )
         );
-        let writing = close_refusal(false, Some(adopt), Some("satz_interview")).unwrap();
+        let writing = close_refusal(&InFlight {
+            writing: Some("satz_interview"),
+            ..ended
+        })
+        .unwrap();
         assert!(
             writing.starts_with("satz_interview is running"),
             "{writing}"
         );
         // a running command is the one named, since Cancel reaches it
-        let both = close_refusal(true, Some(adopt), Some("satz adopt")).unwrap();
+        let both = close_refusal(&InFlight {
+            running: true,
+            writing: Some("satz adopt"),
+            packs: Some("a pack is being fetched"),
+            ..ended
+        })
+        .unwrap();
         assert!(both.starts_with(adopt), "{both}");
+    }
+
+    /// A pack command, a pack review or placement and the write of a client's
+    /// configuration each keep the estate open, and the refusal names which one runs.
+    #[test]
+    fn an_estate_is_not_closed_while_a_pack_command_a_review_or_a_configuration_write_runs() {
+        let stays = ": the estate stays open until that has ended.";
+        let packs = close_refusal(&InFlight {
+            packs: Some("a pack is being fetched"),
+            ..InFlight::default()
+        });
+        assert_eq!(packs, Some(format!("a pack is being fetched{stays}")));
+        let review = close_refusal(&InFlight {
+            review: Some("a pack is being reviewed"),
+            ..InFlight::default()
+        });
+        assert_eq!(review, Some(format!("a pack is being reviewed{stays}")));
+        let configuring = close_refusal(&InFlight {
+            configuring: Some("Claude Code"),
+            ..InFlight::default()
+        });
+        assert_eq!(
+            configuring,
+            Some(format!(
+                "the configuration of Claude Code is being written{stays}"
+            ))
+        );
+        // none of them offers Cancel: only a command has one
+        for said in [packs, review, configuring] {
+            assert!(!said.unwrap().contains("Cancel"));
+        }
+        // the pack command is named before the review, the review before the client
+        let all = close_refusal(&InFlight {
+            packs: Some("a pack is being published"),
+            review: Some("a pack is being reviewed"),
+            configuring: Some("Claude Code"),
+            ..InFlight::default()
+        })
+        .unwrap();
+        assert!(all.starts_with("a pack is being published"), "{all}");
     }
 
     /// An organization's estate has Presets and Packs; an estate without a preset library

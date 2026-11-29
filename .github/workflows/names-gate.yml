@@ -7,10 +7,13 @@ name: privacy gate
 # that is neither IANA-reserved nor a known vendor host, and any commit not
 # authored under a GitHub noreply address. Runs once
 # per commit: on a pull request, and on the push to main that merges it — a
-# branch push alone is judged by its pull request — and, as ci.yml does, by hand,
-# once a day on main, and on a release tag, where release.yml calls it
-# (`workflow_call`) as a job its bundle jobs wait for. The submodule is not fetched: the gate judges this
-# repository's own files, and vendor/ is excluded from them.
+# branch push alone is judged by its pull request — and by hand. It is called
+# (`workflow_call`) twice: by release.yml on a release tag, as a job its bundle
+# jobs wait for, and by ci.yml's scheduled run once a day on main, as a job its
+# `report` waits for — so a daily run that fails opens the issue ci.yml opens,
+# and this workflow has no schedule and no issue of its own. The submodule is
+# not fetched: the gate judges this repository's own files, and vendor/ is
+# excluded from them.
 
 on:
   push:
@@ -18,8 +21,6 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
-  schedule:
-    - cron: '17 5 * * *'
 
 permissions:
   contents: read

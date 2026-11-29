@@ -23,8 +23,7 @@ use crate::estate::{EstateDir, EstateError, ToolConfig};
 /// or an empty list is not passed at all, which is how the command is told to derive
 /// the value or fall back to its own default. The flags satz has that this does NOT
 /// carry are the ones the app has no business sending — `--interview`, which reads
-/// stdin and would hang a child with no terminal; `--from-live`, which satz accepts and
-/// ignores because deriving is already the default; and `--customer-organization-id`, `--customer-domain`,
+/// stdin and would hang a child with no terminal; and `--customer-organization-id`, `--customer-domain`,
 /// `--iac-user`, `--infra-project-name` and `--infra-bucket-name`, which the
 /// sign-in or the short name answer and `satz interview` edits afterwards.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

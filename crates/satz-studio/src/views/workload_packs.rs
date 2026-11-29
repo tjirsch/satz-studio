@@ -448,7 +448,7 @@ pub fn WorkloadPacksPane() -> Element {
             handle.send(EstateAction::Packs(PackOp::ListLocal));
         }
     });
-    let busy = app.estate().packs_busy().cloned() || app.estate().loading().cloned();
+    let busy = app.estate().packs_busy().cloned().is_some() || app.estate().loading().cloned();
     let update = app.estate().pack_update().cloned();
     // the packs the estate uses: its active `use` lines that read a file of packs_dir,
     // each with the name of a named use

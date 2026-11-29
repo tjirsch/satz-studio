@@ -122,7 +122,10 @@ The Overview says so in its "Kind" row.
 Beside the estate's name the top bar holds "Reload estate", "Switch estate" — the start
 screen with your estates listed — and "Close estate". While a command runs in the
 estate the last two are disabled and their tooltip names the command: closing would
-stop it halfway, and "Cancel" is the way to stop it. At its far end a status button
+stop it halfway, and "Cancel" is the way to stop it. The same holds, without a Cancel,
+while a pack is fetched, updated, detached, published, reviewed or placed in the
+library, and while the Agent destination writes a client's configuration: the tooltip
+names what runs, and the estate stays open until it has ended. At its far end a status button
 says whether the estate still owes anything — a green check when nothing is owed, the
 count of items otherwise — and opens the Overview, and "Messages" opens the Messages
 drawer: the messages satz has for the estate, each at its line, and the errors and
@@ -330,6 +333,10 @@ theme — "System", "Light" or "Dark". They are kept in `settings.toml` in the
 `satz-studio` folder of the system's configuration directory, and "Show file" opens that
 folder. Settings is the one destination that stands without an open estate.
 
+While an estate is open, its session runs on the satz it was opened with, so two things
+wait until the estate is closed, and Settings says so where they stand: "Update satz",
+and saving a changed satz path. Every other setting is saved with an estate open.
+
 "Update satz" waits for the open estate to be closed: the estate's session runs on the
 satz an update replaces. "Check only" installs nothing and is always there.
 
@@ -349,6 +356,14 @@ Ctrl+K on Windows and Linux. It holds `transpile --check`, `transpile`, `questio
 `bootstrap`, which run in your terminal. What a command prints lands in the log in the
 form satz writes for a person — text, or markdown for the evidence report; `json` is a
 format you pick when you want the file.
+
+The palette offers an estate what Apply offers it: `bootstrap --dry-run`, `bootstrap` and
+`migrate` are an organization's estate's, and a workload estate's palette — like that of
+an estate whose kind is not read yet — does not list them. The list is worked by keyboard
+as well as by pointer: the palette opens with the focus on its chosen entry, Tab moves
+through the entries, and Enter or Space chooses one. The same holds for every list of
+rows in the window — the questions beside a decision, the messages in the drawer and in a
+pack review, the pack sources — and for the three doors of the Start screen.
 
 The palette also holds "Review a pack for the preset library": a pack you wrote judged
 against the library's own bar with `satz review-preset` — each message in the Messages
@@ -459,7 +474,7 @@ the suite needs a network or a sign-in.
 | `tests/fixtures/` | an estate directory over satz's smoke estates, its `config.toml` pointing into the submodule; a test that writes copies it first |
 | `docs/` | [`architecture.md`](docs/architecture.md), [`ui.md`](docs/ui.md), [`verification.md`](docs/verification.md) and the decision records under [`adr/`](docs/adr/README.md) |
 | `scripts/` | the privacy gate (`check-names.sh`), the wording check (`check-wording.sh`, over the patterns in `check-wording.txt`), the pin move (`move-pin.sh <tag>`: the submodule, the vendored grammar and the recorded reports), the daily read of the newest satz release's own files through the grammar and the document layer (`check-newest-satz.sh`), the satz installer CI runs on Linux and macOS (`install-satz.sh`, the newest satz release verified against its SHA-256 sidecar and held to `MIN_SATZ` or newer; the Windows job does the same in a PowerShell step of `ci.yml`), the verification harness (`e2e.sh`), the grammar refresh (`sync-grammar.sh`), the third-party license texts (`update-third-party-licenses.sh`, which writes `THIRD-PARTY-LICENSES.md` from `Cargo.lock` with `cargo about`; `about.toml` is its allow-list of licenses and its targets, `about.hbs` its layout) |
-| `.github/workflows/` | `ci.yml` (once per commit — on a pull request, on the push to `main` that merges it, on a release tag, where `release.yml` calls it, and by hand — and once a day on `main` against the newest satz release, a failed daily run opening an issue: formatting, clippy, tests and a build of the app on Linux, macOS on Apple silicon and Windows; the verification harness and the third-party license texts against `Cargo.lock` on Linux), `release.yml` (the bundles of the three operating systems on a tag, built once the other two have passed on it) and `names-gate.yml` (the privacy gate over the tree and the commits, and the wording check over the tree, on the same events as `ci.yml`) |
+| `.github/workflows/` | `ci.yml` (once per commit — on a pull request, on the push to `main` that merges it, on a release tag, where `release.yml` calls it, and by hand — and once a day on `main` against the newest satz release, a failed daily run opening an issue: formatting, clippy, tests and a build of the app on Linux, macOS on Apple silicon and Windows; the verification harness and the third-party license texts against `Cargo.lock` on Linux), `release.yml` (the bundles of the three operating systems on a tag, built once the other two have passed on it) and `names-gate.yml` (the privacy gate over the tree and the commits, and the wording check over the tree: on a pull request, on the push to `main`, by hand, on a release tag, where `release.yml` calls it, and once a day on `main`, where `ci.yml`'s scheduled run calls it, so a failed daily check opens the same issue) |
 | `.githooks/` | the hooks that run the gates locally: pre-commit runs the privacy gate and the wording check over what is staged, commit-msg the privacy gate over the message |
 
 ## Release

@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::SatzError;
+use super::{SatzError, timeout};
 
 /// The oldest satz this build works with; an older binary is refused. It may sit below the
 /// submodule's satz ([`SatzBinary::built_against`]), and rises only when a satz release
@@ -58,7 +58,8 @@ impl SatzBinary {
     /// Settings override, then `PATH`, then `~/.local/bin/satz`; the first that exists is
     /// run with `--version` and held to [`MIN_SATZ`]. An override that does not exist is
     /// [`SatzError::NotFound`] naming it; a candidate that exists but does not run, or
-    /// prints no version, is an error naming it — the search never continues past it.
+    /// prints no version, is an error naming it — the search never continues past it. One
+    /// that does not answer within [`timeout::VERSION`] is [`SatzError::TimedOut`].
     pub async fn locate(override_path: Option<&Path>) -> Result<SatzBinary, SatzError> {
         let path = match override_path {
             Some(p) if p.is_file() => p.to_path_buf(),
@@ -69,16 +70,22 @@ impl SatzBinary {
             }
             None => Self::first_on_path_or_home()?,
         };
-        let output = tokio::process::Command::new(&path)
-            .arg("--version")
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .output()
-            .await
-            .map_err(|e| SatzError::Io {
-                context: format!("running `{} --version`", path.display()),
-                source: e,
-            })?;
+        // a binary that does not answer is refused at the limit rather than waited for:
+        // the window stands on "locating satz" until this returns
+        let output = timeout::within(
+            timeout::VERSION,
+            &format!("`{} --version`", path.display()),
+            tokio::process::Command::new(&path)
+                .arg("--version")
+                .stdin(std::process::Stdio::null())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await?
+        .map_err(|e| SatzError::Io {
+            context: format!("running `{} --version`", path.display()),
+            source: e,
+        })?;
         if !output.status.success() {
             return Err(SatzError::Exit {
                 command: "--version".to_string(),

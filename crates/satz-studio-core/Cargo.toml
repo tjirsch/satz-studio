@@ -33,4 +33,6 @@ tempfile.workspace = true
 cc.workspace = true
 
 [dev-dependencies]
+# the paused clock: a test of a time limit does not wait for it
+tokio = { workspace = true, features = ["test-util"] }
 proptest.workspace = true

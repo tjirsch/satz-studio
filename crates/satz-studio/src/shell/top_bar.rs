@@ -36,7 +36,7 @@ pub fn TopBar() -> Element {
     let loading = app.estate().loading().cloned();
     // what the drawer lists: the estate's messages, the reviewed pack's and the window's
     let messages = messages_now(app).len();
-    // why the estate cannot be left now: the command that is running in it
+    // why the estate cannot be left now: what runs in it, named
     let busy = close_refusal_now(app);
     let drawer_open = app.drawer_open().cloned();
     // `None` on the Start screen: the status is an open estate's
@@ -145,7 +145,12 @@ mod tests {
     #[test]
     fn a_leave_button_says_why_it_is_disabled_while_a_command_runs() {
         assert_eq!(leave_title("Close estate", None), "Close estate");
-        let busy = crate::state::close_refusal(true, Some("satz adopt"), None).unwrap();
+        let busy = crate::state::close_refusal(&crate::state::InFlight {
+            running: true,
+            last_command: Some("satz adopt"),
+            ..Default::default()
+        })
+        .unwrap();
         let title = leave_title("Close estate", Some(&busy));
         assert!(
             title.starts_with("Close estate — satz adopt is running"),

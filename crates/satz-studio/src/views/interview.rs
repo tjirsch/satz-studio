@@ -35,7 +35,7 @@ use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::card::{Card, CardContent};
 use crate::components::collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger};
 use crate::components::item::{
-    Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
 };
 use crate::components::progress::Progress;
 use crate::state::{
@@ -46,7 +46,9 @@ use crate::views::value_source;
 use crate::widgets::marks::{BlastBadge, OneWayBadge, ReversalBadge};
 #[cfg(test)]
 use crate::widgets::marks::{ONE_WAY_TIP, blast_tip, reversal_tip};
-use crate::widgets::{Draft, FieldKind, SwitchRow, Tip, TypedField, value_in_words};
+use crate::widgets::{
+    ActionRow, Draft, FieldKind, RowRole, SwitchRow, Tip, TypedField, value_in_words,
+};
 #[cfg(test)]
 use satz_studio_core::satz::reports::{Blast, Reversal};
 
@@ -644,14 +646,15 @@ pub fn DecisionsView() -> Element {
                                 }
                             }
                         } else {
-                            ItemGroup {
+                            ItemGroup { role: "listbox", "aria-label": "Questions",
                                 for (n, q) in list.iter().enumerate() {
-                                    Item {
+                                    ActionRow {
                                         key: "{q.subject}",
                                         id: Focus::Question(q.subject.clone()).anchor(),
+                                        role: RowRole::Option,
                                         size: ItemSize::Sm,
-                                        "data-selected": if n == i { "true" } else { "false" },
-                                        onclick: move |_| {
+                                        selected: n == i,
+                                        onaction: move |_| {
                                             walk.write().open(&questions_now(), show_answered(), n);
                                         },
                                         ItemMedia { {state_icon(q, 20)} }

@@ -28,7 +28,7 @@ use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardHeader};
 use crate::components::item::{
-    Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
 };
 use crate::components::progress::Progress;
 use crate::state::{
@@ -36,7 +36,7 @@ use crate::state::{
     PackReviewState,
 };
 use crate::views::commands::{REVIEW_LABEL, copy_to_clipboard};
-use crate::widgets::SwitchRow;
+use crate::widgets::{ActionRow, SwitchRow};
 
 /// The OS open dialog for the pack, in the directory of the last pack reviewed, else the
 /// estate's library; the chosen file goes to the estate coroutine.
@@ -71,7 +71,7 @@ pub fn PackReviewCard() -> Element {
     let handle = use_coroutine_handle::<EstateAction>();
     let selection = use_context::<DiagnosticSelection>();
     let review = app.estate().review().cloned();
-    let reviewing = app.estate().reviewing().cloned();
+    let reviewing = app.estate().reviewing().cloned().is_some();
     let mut against = use_signal(|| false);
     let Some(open) = app.open().cloned() else {
         return rsx! {};
@@ -248,11 +248,11 @@ fn Reviewed(reviewed: ReviewedPack, presets: PathBuf, reviewing: bool) -> Elemen
                         let is_selected = selected.as_ref() == Some(&d);
                         let mut select = selection.0;
                         rsx! {
-                            Item {
+                            ActionRow {
                                 key: "{i}",
                                 size: ItemSize::Sm,
-                                onclick: move |_| select.set(Some(d.clone())),
-                                "data-selected": if is_selected { "true" } else { "false" },
+                                selected: is_selected,
+                                onaction: move |_| select.set(Some(d.clone())),
                                 ItemMedia { {icon} }
                                 ItemContent {
                                     ItemTitle { "{headline}" }

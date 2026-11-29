@@ -8,11 +8,12 @@ use dioxus_icons::lucide::{ChevronDown, ChevronUp, CircleAlert, Info, TriangleAl
 use crate::components::badge::{Badge, BadgeVariant};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::item::{
-    Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
 };
 use crate::state::{
     AppStore, AppStoreStoreExt, DiagnosticSelection, EstateStoreStoreExt, View, messages_now,
 };
+use crate::widgets::ActionRow;
 
 /// The bottom drawer, Messages: the open estate's messages, those of the pack the
 /// palette's pack review judged, and the errors and warnings the window reported (ADR
@@ -101,11 +102,11 @@ pub fn DiagnosticsDrawer() -> Element {
                                                 let go = destination(&d, main.as_deref(), reviewed.as_deref());
                                                 let mut select = selection.0;
                                                 rsx! {
-                                                    Item {
+                                                    ActionRow {
                                                         key: "{title}-{i}",
                                                         size: ItemSize::Sm,
-                                                        "data-selected": if is_selected { "true" } else { "false" },
-                                                        onclick: move |_| {
+                                                        selected: is_selected,
+                                                        onaction: move |_| {
                                                             select.set(Some(item.clone()));
                                                             match go {
                                                                 Some(Go::View(view)) => app.nav().set(view),

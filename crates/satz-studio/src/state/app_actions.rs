@@ -322,6 +322,22 @@ pub fn update_refused(open: Option<&str>, check_only: bool) -> Option<String> {
     ))
 }
 
+/// Why a changed satz path is not saved now: an estate is open, and its session runs on
+/// the satz the saved path names while every command would run the one the new path
+/// names — the mismatch an update under an open estate makes ([`update_refused`]). A path
+/// that did not change is never refused, so every other setting is saved with an estate
+/// open.
+pub fn satz_path_refused(
+    open: Option<&str>,
+    saved: Option<&Path>,
+    draft: Option<&Path>,
+) -> Option<String> {
+    let open = open.filter(|_| saved != draft)?;
+    Some(format!(
+        "Close {open} first: another satz binary replaces the satz its session runs on."
+    ))
+}
+
 /// Who started a `satz self-update` run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asked {
@@ -1182,9 +1198,21 @@ async fn stream_into_import_log(
 /// Write the settings file, put them in the store and locate satz again. The one
 /// saver: the Settings view sends [`AppAction::SaveSettings`] and this writes the file,
 /// then locates satz again. An Editor whose program is not found is refused before
-/// anything is written — the Settings view shows why under the field. A file that did not
+/// anything is written — the Settings view shows why under the field — and so is a
+/// changed satz path while an estate is open ([`satz_path_refused`]). A file that did not
 /// write is a toast and the sentence, so the caller can refuse to go on.
 pub async fn save_settings(app: Store<AppStore>, settings: Settings) -> Result<(), String> {
+    let open = app.open().read().as_ref().map(|o| o.name.clone());
+    let saved = app.settings().read().satz_binary.clone();
+    if let Some(why) = satz_path_refused(
+        open.as_deref(),
+        saved.as_deref(),
+        settings.satz_binary.as_deref(),
+    ) {
+        let message = format!("settings not saved: satz binary: {why}");
+        toast(app, ToastKind::Error, message.clone());
+        return Err(message);
+    }
     if let Err(e) = satz_studio_core::editor::validate(&settings.editor) {
         let message = format!("settings not saved: Editor: {e}");
         toast(app, ToastKind::Error, message.clone());
@@ -1220,6 +1248,27 @@ mod tests {
             update_refused(Some("C0example.satz"), false).as_deref(),
             Some("Close C0example.satz first: an update replaces the satz its session runs on.")
         );
+    }
+
+    /// A changed satz path is not saved under an open estate, which the refusal names; an
+    /// unchanged one is saved with an estate open, and any path with none open.
+    #[test]
+    fn a_changed_satz_path_is_not_saved_under_an_open_estate() {
+        let old = Path::new("/usr/local/bin/satz");
+        let new = Path::new("/opt/satz/bin/satz");
+        let open = Some("C0example.satz");
+        assert_eq!(satz_path_refused(None, Some(old), Some(new)), None);
+        assert_eq!(satz_path_refused(None, None, Some(new)), None);
+        assert_eq!(satz_path_refused(open, Some(old), Some(old)), None);
+        assert_eq!(satz_path_refused(open, None, None), None);
+        let why = "Close C0example.satz first: another satz binary replaces the satz its session runs on.";
+        for (saved, draft) in [(Some(old), Some(new)), (None, Some(new)), (Some(old), None)] {
+            assert_eq!(
+                satz_path_refused(open, saved, draft).as_deref(),
+                Some(why),
+                "{saved:?} -> {draft:?}"
+            );
+        }
     }
 
     /// A run that ends while another estate is open leaves that estate open and holds the

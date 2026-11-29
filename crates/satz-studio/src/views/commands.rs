@@ -35,7 +35,7 @@ use crate::components::button::{Button, ButtonVariant};
 use crate::components::card::{Card, CardContent, CardDescription, CardHeader};
 use crate::components::dialog::{Dialog, DialogTitle};
 use crate::components::item::{
-    Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
+    ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSize, ItemTitle,
 };
 use crate::components::progress::Progress;
 use crate::components::toggle_group::{ToggleGroup, ToggleItem};
@@ -44,7 +44,7 @@ use crate::state::{
     estate_mode, estate_presets, reports_dir, toast,
 };
 use crate::views::review::PackReviewCard;
-use crate::widgets::{Field as TextInput, SwitchRow, Tip};
+use crate::widgets::{ActionRow, Field as TextInput, RowRole, SwitchRow, Tip};
 
 /// Where the open estate's file goes on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -545,14 +545,28 @@ pub const APPLY_WORKLOAD: &[&str] = &[
     "apply",
 ];
 
-/// The palette's entries for an estate of `mode`: every command, and for an estate whose
-/// kind is not known every command but the ones that are an organization's estate's alone
-/// — the steps of [`APPLY`] a workload estate does not walk.
+/// The steps of [`APPLY`] an estate of `mode` is offered: an organization's estate's, or
+/// those of a workload estate. An estate whose kind is not known is offered the steps
+/// every estate has: the bootstrap and the state's move are an organization's, and are
+/// offered once it is known to be one. Apply walks these, and the palette leaves out the
+/// rest ([`palette_ids`]): one rule, so the two offer the same commands.
+pub fn apply_steps(mode: Option<EstateMode>) -> &'static [&'static str] {
+    match mode {
+        Some(EstateMode::Organization) => APPLY,
+        Some(EstateMode::Workload) | None => APPLY_WORKLOAD,
+    }
+}
+
+/// The palette's entries for an estate of `mode`: every command but the steps of
+/// [`APPLY`] that Apply does not offer that estate ([`apply_steps`]) — the bootstrap, its
+/// dry run and the state's move, for a workload estate and for one whose kind is not
+/// known.
 pub fn palette_ids(mode: Option<EstateMode>) -> Vec<&'static str> {
+    let steps = apply_steps(mode);
     PALETTE
         .iter()
         .map(|s| s.id)
-        .filter(|id| mode.is_some() || !APPLY.contains(id) || APPLY_WORKLOAD.contains(id))
+        .filter(|id| !APPLY.contains(id) || steps.contains(id))
         .collect()
 }
 
@@ -716,11 +730,16 @@ pub const REVIEW_LABEL: &str = "Review a pack for the preset library";
 /// one, its command line as it will run, and the shared log. Apply and Documents each
 /// hold one over their own ids; the palette is one over every id, and with `review` a
 /// last entry, [`REVIEW_LABEL`], whose work area is the pack review card.
+///
+/// The list is a listbox of options: each entry is a tab stop that Enter and Space
+/// choose as a click does ([`ActionRow`]). With `focus` — the palette — the chosen entry
+/// takes the keyboard focus when the deck is mounted, so the dialog opens on its list.
 #[component]
 pub fn CommandDeck(
     ids: Vec<&'static str>,
     #[props(default)] tools: bool,
     #[props(default)] review: bool,
+    #[props(default)] focus: bool,
 ) -> Element {
     let app = use_context::<Store<AppStore>>();
     let handle = use_coroutine_handle::<EstateAction>();
@@ -765,13 +784,15 @@ pub fn CommandDeck(
         div { class: "commands__layout",
             Card { class: "commands__palette",
                 CardContent {
-                    ItemGroup {
+                    ItemGroup { role: "listbox", "aria-label": "Commands",
                         for (i, s) in specs.iter().enumerate() {
-                            Item {
+                            ActionRow {
                                 key: "{s.id}",
+                                role: RowRole::Option,
                                 size: ItemSize::Sm,
-                                "data-selected": if i == selected() { "true" } else { "false" },
-                                onclick: {
+                                selected: i == selected(),
+                                focus: focus && i == selected(),
+                                onaction: {
                                     let spec = *s;
                                     move |_| {
                                         selected.set(i);
@@ -788,10 +809,12 @@ pub fn CommandDeck(
                             }
                         }
                         if review {
-                            Item {
+                            ActionRow {
+                                role: RowRole::Option,
                                 size: ItemSize::Sm,
-                                "data-selected": if reviewing { "true" } else { "false" },
-                                onclick: move |_| selected.set(count),
+                                selected: reviewing,
+                                focus: focus && reviewing,
+                                onaction: move |_| selected.set(count),
                                 ItemMedia { MessageSquareText { size: 20 } }
                                 ItemContent {
                                     ItemTitle { "{REVIEW_LABEL}" }
@@ -1005,7 +1028,7 @@ pub fn CommandPalette() -> Element {
             },
             class: "command-palette",
             DialogTitle { "Commands" }
-            div { class: "dialog-body", CommandDeck { ids, tools: true, review } }
+            div { class: "dialog-body", CommandDeck { ids, tools: true, review, focus: true } }
         }
     }
 }
@@ -1065,19 +1088,39 @@ mod tests {
         build_args(spec(id), estate, values, Path::new(OUT)).unwrap()
     }
 
-    /// The palette of an estate whose kind is not known leaves out what is an
-    /// organization's estate's alone; a known kind keeps every command.
+    /// The palette offers an estate the commands Apply offers it: an organization's
+    /// estate every command; a workload estate and one whose kind is not known every
+    /// command but the bootstrap, its dry run and the state's move.
     #[test]
-    fn the_palette_of_an_estate_of_unknown_kind_has_no_bootstrap_and_no_migration() {
-        let unknown = palette_ids(None);
-        for id in ["bootstrap", "bootstrap-check", "migrate"] {
-            assert!(!unknown.contains(&id), "{id}");
+    fn the_palette_offers_the_steps_apply_offers_for_each_kind_of_estate() {
+        let organization = palette_ids(Some(EstateMode::Organization));
+        assert_eq!(organization.len(), PALETTE.len());
+        for mode in [Some(EstateMode::Workload), None] {
+            let ids = palette_ids(mode);
+            for id in ["bootstrap", "bootstrap-check", "migrate"] {
+                assert!(organization.contains(&id), "{id}");
+                assert!(!ids.contains(&id), "{mode:?}: {id}");
+            }
+            for id in ["transpile", "plan", "apply", "whoami"] {
+                assert!(ids.contains(&id), "{mode:?}: {id}");
+            }
+            assert_eq!(ids.len(), PALETTE.len() - 3, "{mode:?}");
         }
-        for id in ["transpile", "plan", "apply", "whoami"] {
-            assert!(unknown.contains(&id), "{id}");
-        }
-        for mode in [EstateMode::Organization, EstateMode::Workload] {
-            assert_eq!(palette_ids(Some(mode)).len(), PALETTE.len());
+        // the rule is Apply's own: a step of the walk is in the palette exactly when
+        // Apply offers it, whatever the kind
+        for mode in [
+            Some(EstateMode::Organization),
+            Some(EstateMode::Workload),
+            None,
+        ] {
+            let ids = palette_ids(mode);
+            for step in APPLY {
+                assert_eq!(
+                    ids.contains(step),
+                    apply_steps(mode).contains(step),
+                    "{mode:?}: {step}"
+                );
+            }
         }
     }
 

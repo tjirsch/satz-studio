@@ -26,7 +26,7 @@ use crate::state::{
 };
 use crate::views::create::CreateEstate;
 use crate::views::import::ImportEstate;
-use crate::widgets::Field;
+use crate::widgets::{Field, activates};
 
 /// Open the OS folder picker; a choice becomes [`AppAction::Discover`]. The sidebar's
 /// button calls this too, so it puts the view on the Open door: that is the door it opens.
@@ -64,7 +64,8 @@ pub fn EstatesView() -> Element {
     }
 }
 
-/// One door of the row: a clickable card naming what comes through it.
+/// One door of the row: a card that is a button, naming what comes through it. A click,
+/// Enter and Space open the door, and the open one is the pressed one (`aria-pressed`).
 #[component]
 fn DoorCard(door: Door, selected: bool) -> Element {
     let app = use_context::<Store<AppStore>>();
@@ -73,7 +74,15 @@ fn DoorCard(door: Door, selected: bool) -> Element {
             class: "card-button",
             role: "button",
             tabindex: "0",
+            "aria-pressed": if selected { "true" } else { "false" },
             onclick: move |_| app.door().set(door),
+            onkeydown: move |e: KeyboardEvent| {
+                if activates(&e.key()) {
+                    // Space would scroll the view under the card
+                    e.prevent_default();
+                    app.door().set(door);
+                }
+            },
             Card { class: if selected { "door door--selected" } else { "door" },
                 CardContent {
                     {door.icon(28)}
@@ -264,6 +273,44 @@ fn EstateRow(config: PathBuf, estate: EstateFile) -> Element {
                     "Open"
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use satz_studio_core::settings::Settings;
+
+    /// The row of doors as the Start screen renders it, with the Open door open.
+    #[component]
+    fn Doors() -> Element {
+        let app = use_store(|| AppStore::new(Settings::default()));
+        use_context_provider(|| app);
+        rsx! {
+            for d in Door::ALL {
+                DoorCard { key: "{d.label()}", door: d, selected: d == Door::Open }
+            }
+        }
+    }
+
+    /// Every door is a button the keyboard reaches, and the open one is the pressed one.
+    #[test]
+    fn a_door_is_a_button_the_keyboard_reaches_and_the_open_one_is_pressed() {
+        let mut dom = VirtualDom::new(Doors);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let doors = Door::ALL.len();
+        assert_eq!(html.matches("role=\"button\"").count(), doors, "{html}");
+        assert_eq!(html.matches("tabindex=\"0\"").count(), doors, "{html}");
+        assert_eq!(html.matches("aria-pressed=\"true\"").count(), 1, "{html}");
+        assert_eq!(
+            html.matches("aria-pressed=\"false\"").count(),
+            doors - 1,
+            "{html}"
+        );
+        for door in Door::ALL {
+            assert!(html.contains(door.label()), "{}", door.label());
         }
     }
 }

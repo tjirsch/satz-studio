@@ -15,7 +15,7 @@ use rmcp::transport::TokioChildProcess;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use super::reports::OpenReport;
-use super::{Allow, SatzBinary, SatzError};
+use super::{Allow, SatzBinary, SatzError, timeout};
 
 /// How many stderr lines the backlog keeps.
 const STDERR_LINES: usize = 256;
@@ -72,6 +72,8 @@ impl McpSession {
     /// Spawn `satz mcp --root <root> --allow <allow>`, initialize, and open the estate
     /// (`config` and `estate` as `satz_open` takes them).
     /// A refused `satz_open` is [`SatzError::Refused`]: nothing works without an open estate.
+    /// Each of the two steps has [`timeout::OPEN`] to answer in; a child that passes it is
+    /// killed and the error is [`SatzError::TimedOut`].
     pub async fn open(
         bin: &SatzBinary,
         root: &Path,
@@ -103,22 +105,26 @@ impl McpSession {
         let backlog: Backlog = Arc::default();
         let pump = tokio::spawn(pump_stderr(stderr_pipe, Arc::clone(&backlog)));
 
-        let service = match ().serve(transport).await {
-            Ok(s) => s,
-            Err(e) => {
-                // What satz said before it died is the error: its stderr closes when it
-                // exits, so the pump is awaited (bounded) before the backlog is read.
-                let _ = tokio::time::timeout(STDERR_DRAIN, pump).await;
-                let said = backlog
-                    .lock()
-                    .expect("the backlog lock is never poisoned")
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(SatzError::Mcp(format!("initialize failed: {e}\n{said}")));
-            }
-        };
+        // a child that never answers the handshake is dropped at the limit, which kills it
+        let service =
+            match timeout::within(timeout::OPEN, "the MCP `initialize`", ().serve(transport))
+                .await?
+            {
+                Ok(s) => s,
+                Err(e) => {
+                    // What satz said before it died is the error: its stderr closes when it
+                    // exits, so the pump is awaited (bounded) before the backlog is read.
+                    let _ = tokio::time::timeout(STDERR_DRAIN, pump).await;
+                    let said = backlog
+                        .lock()
+                        .expect("the backlog lock is never poisoned")
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    return Err(SatzError::Mcp(format!("initialize failed: {e}\n{said}")));
+                }
+            };
 
         let mut args = serde_json::Map::new();
         args.insert(
@@ -129,9 +135,13 @@ impl McpSession {
             "estate".to_string(),
             serde_json::Value::String(estate.to_string()),
         );
-        let open = call_on(&service, "satz_open", args)
-            .await?
-            .typed::<OpenReport>("satz_open")?;
+        let open = timeout::within(
+            timeout::OPEN,
+            "`satz_open`",
+            call_on(&service, "satz_open", args),
+        )
+        .await??
+        .typed::<OpenReport>("satz_open")?;
 
         Ok(McpSession {
             open,
