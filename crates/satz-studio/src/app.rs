@@ -4,7 +4,7 @@
 //! current view.
 
 use dioxus::prelude::*;
-use satz_studio_core::settings::{Settings, Theme, settings_path};
+use satz_studio_core::settings::{SETTINGS_DOCS, Settings, Theme, settings_path};
 
 use crate::components::toast::ToastProvider;
 use crate::shell::Shell;
@@ -19,16 +19,27 @@ const GEIST: Asset = asset!("/assets/fonts/Geist-Variable.ttf");
 
 #[component]
 pub fn App() -> Element {
-    let settings = use_hook(|| Settings::load().map_err(|e| e.to_string()));
+    let settings = use_hook(|| {
+        Settings::load().map_err(|e| {
+            let lines = e
+                .refused_lines()
+                .into_iter()
+                .map(|l| (l.line, l.text, l.why))
+                .collect::<Vec<_>>();
+            (e.to_string(), lines)
+        })
+    });
     match settings {
         Ok(settings) => rsx! { Studio { settings } },
-        Err(error) => rsx! { Fatal { error } },
+        Err((error, lines)) => rsx! { Fatal { error, lines } },
     }
 }
 
-/// The settings file did not load: nothing runs on defaults over a broken file.
+/// The settings file did not load: nothing runs on defaults over a broken file. The
+/// refusal says where the file is, the lines it refuses and where the keys are documented —
+/// and offers nothing else: the file is the operator's to fix.
 #[component]
-fn Fatal(error: String) -> Element {
+fn Fatal(error: String, lines: Vec<(usize, String, String)>) -> Element {
     let path = settings_path()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|e| e.to_string());
@@ -36,9 +47,32 @@ fn Fatal(error: String) -> Element {
         document::Stylesheet { href: THEME }
         document::Stylesheet { href: APP }
         main { class: "fatal",
-            h1 { "satz-studio cannot start" }
-            p { "{error}" }
-            p { "Fix or remove the settings file and start again: " code { "{path}" } }
+            h1 { "satz-studio cannot start: the settings file does not load" }
+            p { "The file: " code { "{path}" } }
+            if lines.is_empty() {
+                p { "{error}" }
+            } else {
+                ul { class: "fatal__lines",
+                    for (n, text, why) in lines {
+                        li { key: "{n}",
+                            code { "line {n}: {text}" }
+                            span { " — {why}" }
+                        }
+                    }
+                }
+            }
+            p {
+                "The keys it takes: "
+                a {
+                    href: SETTINGS_DOCS,
+                    onclick: move |e: MouseEvent| {
+                        e.prevent_default();
+                        // the link is also shown as text, to be copied when nothing opens it
+                        let _ = open::that(SETTINGS_DOCS);
+                    },
+                    "{SETTINGS_DOCS}"
+                }
+            }
         }
     }
 }

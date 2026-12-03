@@ -118,6 +118,14 @@ select {
   user-select: text;
 }
 
+.fatal__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+
 /* the top bar */
 
 .top-bar {

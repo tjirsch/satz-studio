@@ -361,6 +361,25 @@ and saving a changed satz path. Every other setting is saved with an estate open
 "Update satz" waits for the open estate to be closed: the estate's session runs on the
 satz an update replaces. "Check only" installs nothing and is always there.
 
+#### The settings file
+
+`settings.toml` in the `satz-studio` folder of the system's configuration directory
+(`~/Library/Application Support/satz-studio/` on macOS, `~/.config/satz-studio/` on Linux,
+`%APPDATA%\satz-studio\` on Windows). Settings writes it; every key may be left out.
+
+| key | what it holds |
+|---|---|
+| `satz_binary` | the path of the satz binary; without it, `PATH`, then `~/.local/bin/satz` |
+| `dismissed_satz` | the newer satz release whose notice was dismissed |
+| `mcp_allow` | the capability ceiling an agent's configuration is written with: `read`, `read_write` or `read_write_exec` |
+| `agent_command` | the command line that starts the agentic client |
+| `editor` | the command line a pack's file opens in; empty for the system's text editor |
+| `theme` | `system`, `light` or `dark` |
+| `last_root` | the folder the start screen opened last |
+
+A key it does not take, or a file that does not parse, stops the app at start: the window
+names the file, each line it refuses and why, and links here.
+
 The file holds seven keys — `satz_binary`, `dismissed_satz`, `mcp_allow`,
 `agent_command`, `editor`, `theme`, `last_root` — and a key left out takes its default.
 A file that does not parse, or that holds a key the app does not read, stops the app at

@@ -72,11 +72,85 @@ pub enum SettingsError {
     #[error("{path}: not a settings file: {source}")]
     Parse {
         path: PathBuf,
+        /// the file's text, so the refusal can show the lines it refuses
+        text: String,
         #[source]
-        source: toml::de::Error,
+        source: Box<toml::de::Error>,
     },
     #[error("settings could not be serialized: {0}")]
     Serialize(#[from] toml::ser::Error),
+}
+
+/// Every key the settings file takes, as it is written; a test holds it to [`Settings`].
+pub const KEYS: &[&str] = &[
+    "satz_binary",
+    "dismissed_satz",
+    "mcp_allow",
+    "agent_command",
+    "editor",
+    "theme",
+    "last_root",
+];
+
+/// Where the keys of the settings file are documented.
+pub const SETTINGS_DOCS: &str = "https://github.com/tjirsch/satz-studio#the-settings-file";
+
+/// A line of the settings file that the app refuses: its number (from 1), its text, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedLine {
+    pub line: usize,
+    pub text: String,
+    pub why: String,
+}
+
+impl SettingsError {
+    /// The lines of a settings file that does not load: every key the app does not take —
+    /// the parser stops at the first, the file may hold several — and the line the parser
+    /// stopped at. Empty for an error that is no line's.
+    pub fn refused_lines(&self) -> Vec<RefusedLine> {
+        let SettingsError::Parse { text, source, .. } = self else {
+            return Vec::new();
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        let at = |n: usize| RefusedLine {
+            line: n + 1,
+            text: lines.get(n).unwrap_or(&"").to_string(),
+            why: String::new(),
+        };
+        let mut refused = Vec::new();
+        if let Ok(table) = text.parse::<toml::Table>() {
+            for key in table.keys().filter(|k| !KEYS.contains(&k.as_str())) {
+                if let Some(n) = lines.iter().position(|l| line_names_key(l, key)) {
+                    refused.push(RefusedLine {
+                        why: format!("`{key}` is no setting of satz-studio"),
+                        ..at(n)
+                    });
+                }
+            }
+        }
+        if let Some(span) = source.span() {
+            let n = text[..span.start.min(text.len())].matches('\n').count();
+            if !refused.iter().any(|r| r.line == n + 1) {
+                refused.push(RefusedLine {
+                    why: source.message().to_string(),
+                    ..at(n)
+                });
+            }
+        }
+        refused.sort_by_key(|r| r.line);
+        refused
+    }
+}
+
+/// Whether a line of a TOML file binds `key` at the top level: the key, bare or quoted,
+/// then `=`.
+fn line_names_key(line: &str, key: &str) -> bool {
+    let line = line.trim_start();
+    let rest = line
+        .strip_prefix(key)
+        .or_else(|| line.strip_prefix(&format!("\"{key}\"")))
+        .or_else(|| line.strip_prefix(&format!("'{key}'")));
+    rest.is_some_and(|r| r.trim_start().starts_with('='))
 }
 
 /// `<config dir>/satz-studio/settings.toml`
@@ -111,7 +185,8 @@ impl Settings {
         };
         toml::from_str(&text).map_err(|e| SettingsError::Parse {
             path: path.to_path_buf(),
-            source: e,
+            text,
+            source: Box::new(e),
         })
     }
 
@@ -246,5 +321,48 @@ mod tests {
         assert_eq!(s.agent_command, DEFAULT_AGENT_COMMAND);
         assert_eq!(s.editor, "");
         assert_eq!(s.theme, Theme::System);
+    }
+
+    /// Every line the app refuses is named, the unknown keys all of them and the line the
+    /// parser stopped at, with its number and its text.
+    #[test]
+    fn a_settings_file_that_does_not_load_names_each_line_it_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "theme = \"Dark\"\nprovider = \"x\"\neditor = \"\"\nmodel = \"y\"\n",
+        )
+        .unwrap();
+        let err = Settings::load_from(&path).unwrap_err();
+        let lines = err.refused_lines();
+        assert_eq!(
+            lines.iter().map(|l| l.line).collect::<Vec<_>>(),
+            [2, 4],
+            "{lines:?}"
+        );
+        assert_eq!(lines[0].text, "provider = \"x\"");
+        assert!(lines[0].why.contains("`provider`"), "{lines:?}");
+        std::fs::write(&path, "theme = \"Dark\"\neditor = \n").unwrap();
+        let lines = Settings::load_from(&path).unwrap_err().refused_lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].line, 2);
+    }
+
+    /// The keys the refusal knows are the keys of the settings, no more and no fewer.
+    #[test]
+    fn the_known_keys_are_the_settings_fields() {
+        let full = Settings {
+            satz_binary: Some(PathBuf::from("/x/satz")),
+            dismissed_satz: Some("0.1.0".to_string()),
+            last_root: Some(PathBuf::from("/x")),
+            ..Settings::default()
+        };
+        let table: toml::Table = toml::to_string(&full).unwrap().parse().unwrap();
+        let mut written: Vec<&str> = table.keys().map(String::as_str).collect();
+        let mut known = KEYS.to_vec();
+        written.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(written, known);
     }
 }
