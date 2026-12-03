@@ -42,7 +42,8 @@ blocks are neither added nor removed.
   Overview's identity card and configured nowhere.
 - **Fail fast, no degraded modes.** A satz older than `MIN_SATZ` is refused at startup;
   a settings file that does not parse, or holds a key the app does not read, is a
-  full-screen refusal that names the key; a `schema_dir` without
+  full-screen refusal that names the file, each line it refuses and the documentation of
+  the keys; a `schema_dir` without
   a schema is `SchemaStatus::Missing`; a file that changed on disk under an edit is
   refused, never merged; a JSON field satz removed fails the deserialization.
 - **A refusal offers what can be done about it.** `SatzError::TooOld` carries the PATH of

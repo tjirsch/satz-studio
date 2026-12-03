@@ -26,8 +26,11 @@ App (src/app.rs)            the stores, the app coroutine, the library's theme, 
 
 `src/main.rs` opens the window (1280×840, at least 900×600) and initializes tracing from
 `RUST_LOG`. `App` loads `Settings`; a settings file that does not parse, or that holds a
-key the app does not read, is a full-screen refusal naming the file — and the key —
-never defaults.
+key the app does not read, is a full-screen refusal (`Fatal`) — never defaults. It shows
+the file's path, each line it refuses with its number, its text and why
+(`SettingsError::refused_lines`: every key the app does not take, and the line the parser
+stopped at), and a link to the keys in the README (`SETTINGS_DOCS`), opened with the
+system's browser and shown as text to be copied; it offers no action of its own.
 
 ### State
 
