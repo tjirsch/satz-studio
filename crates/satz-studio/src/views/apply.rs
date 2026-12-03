@@ -1,12 +1,15 @@
-//! The Apply destination: the estate's way to the organization, in the order it is
-//! walked. Who runs it — the sign-in check, `satz_whoami` — then the phases of the work,
-//! one card each, in order ([`PHASES`]): the check, the bootstrap, the HCL code and its
-//! folder, the plan and the apply, the state's move. A phase's card says what it is for
-//! and when it is needed, what the app knows of its state, and — where the app knows that
-//! the phase before it is not done — what comes first; under that, each of its commands
-//! with its fields, the command line they build and its button
+//! The Apply destination: the estate's way to the organization. Who runs it — the
+//! sign-in check, `satz_whoami` — then the phases of the work, one card each, in two
+//! groups ([`GROUPS`], [`PHASES`]): the first setup, once for an organization's estate —
+//! the bootstrap and the state's move — and what every change walks — the check, the HCL
+//! code and its folder, the plan and the apply. The first setup, once done, is one line
+//! that opens on a click. A phase's card says what it is for and when it is needed, what
+//! the app knows of its state, and — where the app knows that the phase before it is not
+//! done — what comes first; under that, each of its commands with its fields, the command
+//! line they build, the button that copies it for a terminal and the button that runs it
 //! ([ADR 0028](../../../../docs/adr/0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md),
-//! [ADR 0043](../../../../docs/adr/0043-apply-is-the-workflows-phases-each-a-card-with-its-commands.md)).
+//! [ADR 0043](../../../../docs/adr/0043-apply-is-the-workflows-phases-each-a-card-with-its-commands.md),
+//! [ADR 0044](../../../../docs/adr/0044-apply-is-two-groups-the-first-setup-and-every-change.md)).
 //!
 //! `transpile`, `hcl-init` and `plan` run in the app. The three that change a live
 //! organization run in your terminal: `apply` because the tool's approval prompt is the
@@ -26,7 +29,7 @@ use std::path::Path;
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
     ChevronDown, ChevronUp, CircleAlert, CircleArrowRight, CircleCheck, CircleDashed, CircleUser,
-    FolderCog, LogIn, NotebookPen, RefreshCw, UserX,
+    FolderCog, Landmark, LogIn, NotebookPen, RefreshCw, Repeat, UserX,
 };
 use satz_studio_core::agent;
 use satz_studio_core::diag::Severity;
@@ -51,43 +54,62 @@ const SIGN_IN: &str = "gcloud auth application-default login";
 /// The phases of the way to the organization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PhaseId {
-    Check,
     Bootstrap,
+    Move,
+    Check,
     Transpile,
     Plan,
-    Move,
 }
 
-/// One phase: its title, the sentence that says what it is for and when it is needed,
-/// and its commands in the order they run, each with the line that says what it does.
+/// The two groups the phases are walked in: the first setup, once for an organization's
+/// estate, and the walk every change to the estate takes, again and again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GroupId {
+    FirstSetup,
+    EveryChange,
+}
+
+/// One group: its title and the sentence that says when it is walked.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Group {
+    pub id: GroupId,
+    pub title: &'static str,
+    pub purpose: &'static str,
+}
+
+/// Both groups, in the order Apply shows them ([ADR 0044](../../../../docs/adr/0044-apply-is-two-groups-the-first-setup-and-every-change.md)).
+pub const GROUPS: &[Group] = &[
+    Group {
+        id: GroupId::FirstSetup,
+        title: "First setup",
+        purpose: "Once, for the organization's estate: the bootstrap creates the state bucket, and the state moves into it.",
+    },
+    Group {
+        id: GroupId::EveryChange,
+        title: "Every change",
+        purpose: "After every change to the estate — a preset or a pack switched on or off, a param changed, a role or an API declared: the check, the HCL code, the plan and the apply.",
+    },
+];
+
+/// One phase: its group, its title, the sentence that says what it is for and when it is
+/// needed, and its commands in the order they run, each with the line that says what it
+/// does.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Phase {
     pub id: PhaseId,
+    pub group: GroupId,
     pub title: &'static str,
     pub purpose: &'static str,
     pub commands: &'static [(&'static str, &'static str)],
 }
 
-/// Every phase, in the order the work walks them. Which of them an estate is offered is
-/// [`phases`]; their commands, one after the other, are the steps of `APPLY` in its order.
+/// Every phase, in the order Apply shows them: the first setup's, then those of every
+/// change. Which of them an estate is offered is [`phases`]; their commands, one after the
+/// other, are the steps of `APPLY` in its order.
 pub const PHASES: &[Phase] = &[
     Phase {
-        id: PhaseId::Check,
-        title: "Check",
-        purpose: "Whether the estate transpiles and declares the roles and APIs it needs — first, and after every change.",
-        commands: &[
-            (
-                "transpile-check",
-                "Transpiles the estate in memory and writes nothing: it transpiles, or the error says why.",
-            ),
-            (
-                "update-prerequisites",
-                "Lists the prerequisites the estate needs and does not declare yet; nothing is written.",
-            ),
-        ],
-    },
-    Phase {
         id: PhaseId::Bootstrap,
+        group: GroupId::FirstSetup,
         title: "Bootstrap",
         purpose: "The one-time first setup of the organization, done as you with your own rights — once, for the organization's estate, before its first apply.",
         commands: &[
@@ -102,7 +124,34 @@ pub const PHASES: &[Phase] = &[
         ],
     },
     Phase {
+        id: PhaseId::Move,
+        group: GroupId::FirstSetup,
+        title: "Move the state",
+        purpose: "Moves the state between this computer and the state bucket — once, for the organization's estate, after the bootstrap.",
+        commands: &[(
+            "migrate",
+            "Binds deployment_mode in the estate, transpiles again and copies the state to the other backend — runs in your terminal.",
+        )],
+    },
+    Phase {
+        id: PhaseId::Check,
+        group: GroupId::EveryChange,
+        title: "Check",
+        purpose: "Whether the estate transpiles and declares the roles and APIs it needs — first, and after every change.",
+        commands: &[
+            (
+                "transpile-check",
+                "Transpiles the estate in memory and writes nothing: it transpiles, or the error says why.",
+            ),
+            (
+                "update-prerequisites",
+                "Lists the prerequisites the estate needs and does not declare yet; nothing is written.",
+            ),
+        ],
+    },
+    Phase {
         id: PhaseId::Transpile,
+        group: GroupId::EveryChange,
         title: "Transpile and initialize",
         purpose: "Writes the HCL code and prepares its folder for OpenTofu — after every change to the estate.",
         commands: &[
@@ -118,6 +167,7 @@ pub const PHASES: &[Phase] = &[
     },
     Phase {
         id: PhaseId::Plan,
+        group: GroupId::EveryChange,
         title: "Plan and apply",
         purpose: "Shows what would change in the cloud, then carries it out — after every change, once the HCL code is written and initialized.",
         commands: &[
@@ -131,15 +181,6 @@ pub const PHASES: &[Phase] = &[
             ),
         ],
     },
-    Phase {
-        id: PhaseId::Move,
-        title: "Move the state",
-        purpose: "Moves the state between this computer and the state bucket — once, for the organization's estate, after the bootstrap.",
-        commands: &[(
-            "migrate",
-            "Binds deployment_mode in the estate, transpiles again and copies the state to the other backend — runs in your terminal.",
-        )],
-    },
 ];
 
 /// The phases an estate of `mode` is offered, in order: those whose commands are its
@@ -150,6 +191,22 @@ pub fn phases(mode: Option<EstateMode>) -> Vec<&'static Phase> {
     PHASES
         .iter()
         .filter(|p| p.commands.iter().all(|(id, _)| steps.contains(id)))
+        .collect()
+}
+
+/// The groups an estate of `mode` is offered, in order, each with its phases ([`phases`]):
+/// a group none of whose phases is offered is left out, so a workload estate, and one
+/// whose kind is not known, have no first setup.
+pub fn groups(mode: Option<EstateMode>) -> Vec<(&'static Group, Vec<&'static Phase>)> {
+    let shown = phases(mode);
+    GROUPS
+        .iter()
+        .map(|g| {
+            let of: Vec<&'static Phase> =
+                shown.iter().copied().filter(|p| p.group == g.id).collect();
+            (g, of)
+        })
+        .filter(|(_, of)| !of.is_empty())
         .collect()
 }
 
@@ -266,9 +323,10 @@ pub fn sign_in_open(sign_in: Option<&SignIn>) -> bool {
     sign_in_headline(sign_in).1
 }
 
-/// Which of the `shown` phases open on their commands, by default: one whose status
-/// says it failed, and the first one whose status says it is not done. A phase the app
-/// knows nothing of says neither. When nothing points at a phase, Check is open.
+/// Which of the `shown` phases — one group's, as Apply asks it — open on their commands,
+/// by default: one whose status says it failed, and the first one whose status says it
+/// is not done. A phase the app knows nothing of says neither. When nothing points at a
+/// phase, Check is open, where it is one of them.
 pub fn opened(shown: &[&Phase], facts: &Facts) -> Vec<bool> {
     let said: Vec<Vec<Tone>> = shown
         .iter()
@@ -287,7 +345,54 @@ pub fn opened(shown: &[&Phase], facts: &Facts) -> Vec<bool> {
     {
         open[check] = true;
     }
+    // The bootstrap leaves nothing the app reads, so its status says neither done nor
+    // not; while the state is not in the bucket the bootstrap creates, the first setup is
+    // not done, and its first step is the bootstrap — it opens with the move
+    if let Some(bootstrap) = shown.iter().position(|p| p.id == PhaseId::Bootstrap)
+        && !first_setup_done(facts)
+    {
+        open[bootstrap] = true;
+    }
     open
+}
+
+/// Whether every fact the app holds of a phase says it is done: a status of at least one
+/// badge, each of them done. A phase the app knows nothing of is not done.
+pub fn phase_done(phase: PhaseId, facts: &Facts) -> bool {
+    let said = status(phase, facts);
+    !said.is_empty() && said.iter().all(|(t, _)| *t == Tone::Done)
+}
+
+/// Whether the first setup is done: the state is in the state bucket the bootstrap
+/// created — `deployment_mode = "cloud"`, as the estate bound it when it was opened, the
+/// fact the Overview's bootstrap row rests on and the Move phase's status says. Only an
+/// organization's estate has a first setup; a workload estate's, and one whose kind is not
+/// known, is never done, and Apply offers neither one ([`groups`]).
+pub fn first_setup_done(facts: &Facts) -> bool {
+    facts.mode == Some(EstateMode::Organization) && phase_done(PhaseId::Move, facts)
+}
+
+/// Whether a group opens on its phases, by default: the first setup while it is not done,
+/// and every change always — so with the first setup done, the first setup is one line
+/// and the page opens on every change.
+pub fn group_open(group: GroupId, facts: &Facts) -> bool {
+    match group {
+        GroupId::FirstSetup => !first_setup_done(facts),
+        GroupId::EveryChange => true,
+    }
+}
+
+/// What a group's header line says beside its title: why it is done, for a first setup
+/// that is — the Move phase's own badge — else the sentence of when it is walked.
+pub fn group_reason(group: &Group, facts: &Facts) -> String {
+    match group.id {
+        GroupId::FirstSetup if first_setup_done(facts) => status(PhaseId::Move, facts)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => group.purpose.to_string(),
+    }
 }
 
 /// The state badge of the prerequisites. A workload estate's roles are the organization's
@@ -401,6 +506,7 @@ pub fn ApplyView() -> Element {
     let outcome = app.estate().outcome().cloned();
     // what the operator opened or closed; a card nobody toggled follows its default
     let mut signin_choice = use_signal(|| None::<bool>);
+    let mut group_choice = use_signal(HashMap::<GroupId, bool>::new);
     let mut phase_choice = use_signal(HashMap::<PhaseId, bool>::new);
     // asked once per estate when the destination is entered, never at open: the check
     // mints a token, which is a network call
@@ -430,14 +536,13 @@ pub fn ApplyView() -> Element {
         last_plan: last_plan(&open.dir, last_command.as_deref(), outcome.as_ref()),
     };
 
-    let shown = phases(mode);
-    let open_by_default = opened(&shown, &facts);
+    let shown = groups(mode);
     let signin_open = signin_choice().unwrap_or(sign_in_open(sign_in.as_ref()));
 
     rsx! {
         div { class: "view apply",
             h1 { class: "view__title", "Apply" }
-            p { class: "view__lead", "The estate's way to the organization: who runs it, then its phases in the order they are walked, each with its commands." }
+            p { class: "view__lead", "The estate's way to the organization: who runs it, then the first setup, done once, and what every change walks — each phase with its commands." }
 
             Card {
                 Collapsible {
@@ -520,86 +625,131 @@ pub fn ApplyView() -> Element {
                 p { class: "view__lead", "{note}" }
             }
 
-            for (i, phase) in shown.iter().copied().enumerate() {
+            for (group, of) in shown {
                 {
-                    let id = phase.id;
-                    let is_open = phase_choice().get(&id).copied().unwrap_or(open_by_default[i]);
-                    let said = status(id, &facts);
+                    let gid = group.id;
+                    let group_is_open = group_choice().get(&gid).copied().unwrap_or(group_open(gid, &facts));
+                    let reason = group_reason(group, &facts);
+                    let setup_done = gid == GroupId::FirstSetup && first_setup_done(&facts);
+                    let open_by_default = opened(&of, &facts);
                     rsx! {
-                        Card { key: "{phase.title}",
-                            Collapsible {
-                                class: "apply__phase",
-                                open: is_open,
-                                on_open_change: move |now: bool| { phase_choice.write().insert(id, now); },
-                                CardHeader {
-                                    div { class: "apply__phase-head",
-                                        div { class: "apply__toggle", CollapsibleTrigger {
-                                            r#as: move |mut trigger: Vec<Attribute>| {
-                                                let title = if is_open { format!("Hide {}", phase.title) } else { format!("Show {}", phase.title) };
-                                                trigger.push(Attribute::new("title", title, None, false));
-                                                rsx! {
-                                                    Button {
-                                                        variant: ButtonVariant::Ghost,
-                                                        attributes: trigger,
-                                                        span { class: "apply__title", "{i + 1} · {phase.title}" }
-                                                        if is_open { ChevronUp { size: 16 } } else { ChevronDown { size: 16 } }
-                                                    }
-                                                }
-                                            },
-                                        } }
-                                        for (tone, text) in said {
-                                            Badge { key: "{text}", variant: if tone == Tone::Error { BadgeVariant::Destructive } else { BadgeVariant::Outline },
-                                                match tone {
-                                                    Tone::Done => rsx! { CircleCheck { size: 12 } },
-                                                    Tone::Open => rsx! { CircleDashed { size: 12 } },
-                                                    Tone::Error => rsx! { CircleAlert { size: 12 } },
-                                                }
-                                                "{text}"
-                                            }
-                                        }
-                                    }
-                                    if let Some(hint) = next_hint(id, &facts) {
-                                        p { class: "apply__next", CircleArrowRight { size: 16 } "{hint}" }
-                                    }
+                        Collapsible {
+                            key: "{group.title}",
+                            class: "apply__group",
+                            open: group_is_open,
+                            on_open_change: move |now: bool| { group_choice.write().insert(gid, now); },
+                            header { class: "apply__group-head",
+                                match gid {
+                                    GroupId::FirstSetup if setup_done => rsx! { CircleCheck { size: 22 } },
+                                    GroupId::FirstSetup => rsx! { Landmark { size: 22 } },
+                                    GroupId::EveryChange => rsx! { Repeat { size: 22 } },
                                 }
-                                CollapsibleContent {
-                                    CardContent {
-                                        CardDescription { "{phase.purpose}" }
-                                        if id == PhaseId::Transpile {
-                                            div { class: "apply__hcl",
-                                                FolderCog { size: 18 }
-                                                Tip { text: dir.clone(), code { class: "apply__dir", "{dir}" } }
+                                h2 { class: "apply__toggle", CollapsibleTrigger {
+                                    r#as: move |mut trigger: Vec<Attribute>| {
+                                        let title = if group_is_open { format!("Hide {}", group.title) } else { format!("Show {}", group.title) };
+                                        trigger.push(Attribute::new("title", title, None, false));
+                                        rsx! {
+                                            Button {
+                                                variant: ButtonVariant::Ghost,
+                                                attributes: trigger,
+                                                span { class: "apply__group-title", "{group.title}" }
+                                                if group_is_open { ChevronUp { size: 16 } } else { ChevronDown { size: 16 } }
                                             }
                                         }
-                                        if id == PhaseId::Check && !prerequisites.is_empty() {
-                                            div { class: "apply__prerequisites",
-                                                p { class: "apply__title",
-                                                    if workload { "An API is not declared" } else { "The prerequisites are not declared" }
-                                                }
-                                                for (i, message) in prerequisites.iter().enumerate() {
-                                                    p { key: "{i}", class: "apply__finding", "{message}" }
-                                                }
-                                                if mode.is_none() {
-                                                    p { class: "apply__note", "Writing them puts what satz works out offline, from the resource types this estate transpiles to, into the estate file; the write goes through the same check and rollback as an answer." }
-                                                } else if workload {
-                                                    p { class: "apply__note", "Writing them declares each API on the project of this estate's own that its calls are billed to, in the estate file. The roles are the organization's to grant and are not written here: the Overview's \"Needed roles\" lists them. satz works the APIs out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
-                                                } else {
-                                                    p { class: "apply__note", "Writing them binds the roles on the estate account and each API on the project its calls are billed to — the infrastructure project, or the project a resource sits inside — in the estate file; an API for a project a pack declares is named, not written. satz works both out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
-                                                }
-                                                div { class: "apply__actions",
-                                                    CommandButton {
-                                                        running: is_running(app, &Running::Prerequisites),
-                                                        disabled: loading || estate_writes(app),
-                                                        icon: rsx! { NotebookPen { size: 16 } },
-                                                        onclick: move |_| start(app, handle, EstateAction::WritePrerequisites),
-                                                        "Write them into the estate"
+                                    },
+                                } }
+                                span { class: "apply__reason", "{reason}" }
+                            }
+                            CollapsibleContent {
+                                for (i, phase) in of.iter().copied().enumerate() {
+                                    {
+                                        let id = phase.id;
+                                        let is_open = phase_choice().get(&id).copied().unwrap_or(open_by_default[i]);
+                                        let done = phase_done(id, &facts);
+                                        let said = status(id, &facts);
+                                        rsx! {
+                                            Card { key: "{phase.title}",
+                                                Collapsible {
+                                                    class: "apply__phase",
+                                                    open: is_open,
+                                                    on_open_change: move |now: bool| { phase_choice.write().insert(id, now); },
+                                                    CardHeader {
+                                                        div { class: "apply__phase-head",
+                                                            if done {
+                                                                CircleCheck { size: 18 }
+                                                            }
+                                                            div { class: "apply__toggle", CollapsibleTrigger {
+                                                                r#as: move |mut trigger: Vec<Attribute>| {
+                                                                    let title = if is_open { format!("Hide {}", phase.title) } else { format!("Show {}", phase.title) };
+                                                                    trigger.push(Attribute::new("title", title, None, false));
+                                                                    rsx! {
+                                                                        Button {
+                                                                            variant: ButtonVariant::Ghost,
+                                                                            attributes: trigger,
+                                                                            span { class: "apply__title", "{i + 1} · {phase.title}" }
+                                                                            if is_open { ChevronUp { size: 16 } } else { ChevronDown { size: 16 } }
+                                                                        }
+                                                                    }
+                                                                },
+                                                            } }
+                                                            for (tone, text) in said {
+                                                                Badge { key: "{text}", variant: if tone == Tone::Error { BadgeVariant::Destructive } else { BadgeVariant::Outline },
+                                                                    match tone {
+                                                                        Tone::Done => rsx! { CircleCheck { size: 12 } },
+                                                                        Tone::Open => rsx! { CircleDashed { size: 12 } },
+                                                                        Tone::Error => rsx! { CircleAlert { size: 12 } },
+                                                                    }
+                                                                    "{text}"
+                                                                }
+                                                            }
+                                                        }
+                                                        if let Some(hint) = next_hint(id, &facts) {
+                                                            p { class: "apply__next", CircleArrowRight { size: 16 } "{hint}" }
+                                                        }
+                                                    }
+                                                    CollapsibleContent {
+                                                        CardContent {
+                                                            CardDescription { "{phase.purpose}" }
+                                                            if id == PhaseId::Transpile {
+                                                                div { class: "apply__hcl",
+                                                                    FolderCog { size: 18 }
+                                                                    Tip { text: dir.clone(), code { class: "apply__dir", "{dir}" } }
+                                                                }
+                                                            }
+                                                            if id == PhaseId::Check && !prerequisites.is_empty() {
+                                                                div { class: "apply__prerequisites",
+                                                                    p { class: "apply__title",
+                                                                        if workload { "An API is not declared" } else { "The prerequisites are not declared" }
+                                                                    }
+                                                                    for (i, message) in prerequisites.iter().enumerate() {
+                                                                        p { key: "{i}", class: "apply__finding", "{message}" }
+                                                                    }
+                                                                    if mode.is_none() {
+                                                                        p { class: "apply__note", "Writing them puts what satz works out offline, from the resource types this estate transpiles to, into the estate file; the write goes through the same check and rollback as an answer." }
+                                                                    } else if workload {
+                                                                        p { class: "apply__note", "Writing them declares each API on the project of this estate's own that its calls are billed to, in the estate file. The roles are the organization's to grant and are not written here: the Overview's \"Needed roles\" lists them. satz works the APIs out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
+                                                                    } else {
+                                                                        p { class: "apply__note", "Writing them binds the roles on the estate account and each API on the project its calls are billed to — the infrastructure project, or the project a resource sits inside — in the estate file; an API for a project a pack declares is named, not written. satz works both out offline, from the resource types this estate transpiles to; the write goes through the same check and rollback as an answer." }
+                                                                    }
+                                                                    div { class: "apply__actions",
+                                                                        CommandButton {
+                                                                            running: is_running(app, &Running::Prerequisites),
+                                                                            disabled: loading || estate_writes(app),
+                                                                            icon: rsx! { NotebookPen { size: 16 } },
+                                                                            onclick: move |_| start(app, handle, EstateAction::WritePrerequisites),
+                                                                            "Write them into the estate"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            for (cmd, summary) in phase.commands.iter().copied() {
+                                                                if let Some(spec) = spec_of(cmd) {
+                                                                    CommandRow { key: "{cmd}", spec, summary }
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        }
-                                        for (cmd, summary) in phase.commands.iter().copied() {
-                                            if let Some(spec) = spec_of(cmd) {
-                                                CommandRow { key: "{cmd}", spec, summary }
                                             }
                                         }
                                     }
@@ -699,14 +849,15 @@ mod tests {
         );
     }
 
-    /// An organization's estate walks all five phases; a workload estate, and one whose
-    /// kind is not known, walk the three every estate has, under a sentence saying why.
+    /// An organization's estate walks all five phases, the first setup's first; a workload
+    /// estate, and one whose kind is not known, walk the three every estate has, under a
+    /// sentence saying why.
     #[test]
     fn the_phases_follow_the_kind_of_the_estate() {
         use PhaseId::*;
         assert_eq!(
             ids(Some(EstateMode::Organization)),
-            [Check, Bootstrap, Transpile, Plan, Move]
+            [Bootstrap, Move, Check, Transpile, Plan]
         );
         assert_eq!(ids(Some(EstateMode::Workload)), [Check, Transpile, Plan]);
         assert_eq!(ids(None), [Check, Transpile, Plan]);
@@ -883,47 +1034,140 @@ mod tests {
         assert!(sign_in_open(Some(&SignIn::Known(Box::new(blocked)))));
     }
 
-    /// A phase opens when its status says it failed, and the first phase whose status
-    /// says it is not done opens too; the rest stay closed, and when nothing points at a
-    /// phase, Check is open.
+    /// An organization's estate has two groups, the first setup — Bootstrap, then Move
+    /// the state — and every change — Check, Transpile and initialize, Plan and apply; a
+    /// workload estate, and one whose kind is not known, every change alone.
+    #[test]
+    fn an_organization_s_estate_has_a_first_setup_and_every_change() {
+        use PhaseId::*;
+        let of = |mode: Option<EstateMode>| -> Vec<(GroupId, Vec<PhaseId>)> {
+            groups(mode)
+                .into_iter()
+                .map(|(g, phases)| (g.id, phases.iter().map(|p| p.id).collect()))
+                .collect()
+        };
+        assert_eq!(
+            of(Some(EstateMode::Organization)),
+            [
+                (GroupId::FirstSetup, vec![Bootstrap, Move]),
+                (GroupId::EveryChange, vec![Check, Transpile, Plan]),
+            ]
+        );
+        for mode in [Some(EstateMode::Workload), None] {
+            assert_eq!(
+                of(mode),
+                [(GroupId::EveryChange, vec![Check, Transpile, Plan])],
+                "{mode:?}"
+            );
+        }
+        let titles: Vec<&str> = GROUPS.iter().map(|g| g.title).collect();
+        assert_eq!(titles, ["First setup", "Every change"]);
+        for g in GROUPS {
+            assert!(g.purpose.ends_with('.'), "{}", g.title);
+        }
+    }
+
+    /// The first setup is done when the state is in the state bucket, which only an
+    /// organization's estate in cloud mode says; done, its group is one closed line whose
+    /// reason is the Move phase's badge, and every change stays open.
+    #[test]
+    fn the_first_setup_is_done_once_the_state_is_in_the_state_bucket() {
+        let first = &GROUPS[0];
+        // an organization's estate in local mode, and one that binds no mode: not done
+        for bound in [Some("local"), None] {
+            let f = Facts {
+                deployment_mode: bound,
+                ..facts()
+            };
+            assert!(!first_setup_done(&f), "{bound:?}");
+            assert!(group_open(GroupId::FirstSetup, &f), "{bound:?}");
+            assert_eq!(group_reason(first, &f), first.purpose, "{bound:?}");
+        }
+        // an organization's estate in cloud mode: done, closed, and says why
+        let cloud = Facts {
+            deployment_mode: Some("cloud"),
+            ..facts()
+        };
+        assert!(first_setup_done(&cloud));
+        assert!(!group_open(GroupId::FirstSetup, &cloud));
+        assert_eq!(group_reason(first, &cloud), "state in the state bucket");
+        assert!(group_open(GroupId::EveryChange, &cloud));
+        assert_eq!(group_reason(&GROUPS[1], &cloud), GROUPS[1].purpose);
+        // a workload estate and one of unknown kind have no first setup of their own,
+        // whatever their mode
+        for mode in [Some(EstateMode::Workload), None] {
+            let f = Facts {
+                mode,
+                deployment_mode: Some("cloud"),
+                ..facts()
+            };
+            assert!(!first_setup_done(&f), "{mode:?}");
+            assert!(group_open(GroupId::EveryChange, &f), "{mode:?}");
+        }
+    }
+
+    /// A phase is done when the app holds a status for it and every badge says done; a
+    /// phase the app knows nothing of is not.
+    #[test]
+    fn a_phase_is_done_when_every_badge_says_so() {
+        let mut f = facts();
+        assert!(phase_done(PhaseId::Check, &f));
+        assert!(!phase_done(PhaseId::Transpile, &f));
+        f.hcl.transpiled = true;
+        assert!(!phase_done(PhaseId::Transpile, &f));
+        f.hcl.initialised = true;
+        assert!(phase_done(PhaseId::Transpile, &f));
+        assert!(!phase_done(PhaseId::Plan, &f));
+        f.last_plan = Some(true);
+        assert!(phase_done(PhaseId::Plan, &f));
+        f.last_plan = Some(false);
+        assert!(!phase_done(PhaseId::Plan, &f));
+        assert!(!phase_done(PhaseId::Bootstrap, &f));
+        f.transpiles = false;
+        assert!(!phase_done(PhaseId::Check, &f));
+    }
+
+    /// Within a group, a phase opens when its status says it failed, and the first phase
+    /// whose status says it is not done opens too; the rest stay closed, and when nothing
+    /// points at a phase of every change, Check is open.
     #[test]
     fn a_phase_opens_when_it_failed_or_is_the_first_not_done() {
         use PhaseId::*;
-        let org = phases(Some(EstateMode::Organization));
+        let org = groups(Some(EstateMode::Organization));
         let open_ids = |f: &Facts| -> Vec<PhaseId> {
             org.iter()
-                .zip(opened(&org, f))
+                .flat_map(|(_, of)| of.iter().zip(opened(of, f)))
                 .filter(|(_, o)| *o)
                 .map(|(p, _)| p.id)
                 .collect()
         };
-        // a new estate: it transpiles, nothing is written — the transpile is next
-        assert_eq!(open_ids(&facts()), [Transpile]);
+        // a new estate: it transpiles, nothing is written — the first setup opens on the
+        // bootstrap and the state's move, every change on the transpile
+        assert_eq!(open_ids(&facts()), [Bootstrap, Move, Transpile]);
         // it does not transpile: Check failed, and is the first not done
         let broken = Facts {
             transpiles: false,
             ..facts()
         };
-        assert_eq!(open_ids(&broken), [Check]);
+        assert_eq!(open_ids(&broken), [Bootstrap, Move, Check]);
         // prerequisites missing: Check is the first not done
         let undeclared = Facts {
             prerequisites_declared: false,
             ..facts()
         };
-        assert_eq!(open_ids(&undeclared), [Check]);
-        // written and initialized, the plan failed: Plan failed, and the state on this
-        // computer is not the first not-done phase
+        assert_eq!(open_ids(&undeclared), [Bootstrap, Move, Check]);
+        // written and initialized, the plan failed: Plan failed
         let mut f = facts();
         f.hcl = HclState {
             transpiled: true,
             initialised: true,
         };
         f.last_plan = Some(false);
-        assert_eq!(open_ids(&f), [Plan]);
-        // the plan ran: the state's move is all that is left
+        assert_eq!(open_ids(&f), [Bootstrap, Move, Plan]);
+        // the plan ran: nothing of every change points at a phase, so Check is open
         f.last_plan = Some(true);
-        assert_eq!(open_ids(&f), [Move]);
-        // everything done: nothing points at a phase, so Check is open
+        assert_eq!(open_ids(&f), [Bootstrap, Move, Check]);
+        // the state in the state bucket: the first setup is done, so it opens nothing
         f.deployment_mode = Some("cloud");
         assert_eq!(open_ids(&f), [Check]);
         // a workload estate, written and initialized, nothing known of a plan: Check

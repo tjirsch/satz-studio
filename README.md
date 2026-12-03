@@ -39,8 +39,9 @@ before it replaces the file. macOS on Apple silicon, Linux and Windows on x86_64
 9. **[Estate](#estate).** Set what no question asks for under Params, read the resource
    tree under Resources, and give delegated access with "Add entry" on a list's table.
 10. **[Apply](#apply).** The first card says who is signed in; below it stand the
-    phases — check, bootstrap, transpile and initialize, plan and apply, move the
-    state — one card each, in that order, with their commands.
+    phases in two groups — the first setup (bootstrap, move the state), once, and every
+    change (check, transpile and initialize, plan and apply) — one card each, with their
+    commands.
 11. **[Security](#security).** "Scan" lists the resources that fail a Checkov check.
 12. **[Documents](#documents).** "Export…" writes the decisions sheet or the workbook
     for the customer; the compliance reports and the documents an agent writes stand
@@ -289,21 +290,30 @@ delegation's interface with the rest.
 Apply is the estate's way to the organization. Its first card says who is signed in;
 signed out, "Sign in" runs `gcloud auth application-default login` in your terminal and
 "Check again" reads the sign-in once more. Below it stand the phases of the work, one
-numbered card each, in the order they are walked: 1 · Check (`transpile --check`,
-`update-prerequisites`), 2 · Bootstrap (`bootstrap --dry-run`, `bootstrap`),
-3 · Transpile and initialize (`transpile`, `hcl-init`), 4 · Plan and apply (`plan`,
-`apply`) and 5 · Move the state (`migrate`). A workload estate sees Check, Transpile and
-initialize, and Plan and apply, numbered 1 to 3: the bootstrap and the state's move are
-the organization's. Each card's header shows what the app knows of the phase's state —
-whether the estate transpiles, whether `main.tf` is written and initialized, how the
-last plan ended, where the state is kept — and what comes first where it knows the phase
-before is not done; it opens on the sentence that says what the phase is for and when it
-is needed, and on its commands. A card opens by itself where it needs attention: the
-sign-in card when nobody is signed in or the estate cannot run, a phase that failed,
-and the first phase not done; when nothing points at one, Check is open. Each command
-is a line with what it does and "Run", or "Run in terminal" for `apply`, `bootstrap`
-and `migrate`; under it, "Options and command line" opens its options and the command
-line they build, with "Copy". On macOS and Linux
+card each, in two groups. **First setup**, once for an organization's estate: 1 ·
+Bootstrap (`bootstrap --dry-run`, `bootstrap`) and 2 · Move the state (`migrate`). Once
+the estate keeps its state in the state bucket the bootstrap created
+(`deployment_mode = "cloud"`), the first setup is done and is one line — a check mark,
+"First setup" and "state in the state bucket" — that opens on its phases with a click.
+**Every change**, again and again — a preset or a pack switched on or off, a param
+changed, a role or an API declared: 1 · Check (`transpile --check`,
+`update-prerequisites`), 2 · Transpile and initialize (`transpile`, `hcl-init`) and 3 ·
+Plan and apply (`plan`, `apply`). A workload estate has no first setup: the bootstrap
+and the state's move are the organization's. Each card's header shows what the app knows
+of the phase's state — whether the estate transpiles, whether `main.tf` is written and
+initialized, how the last plan ended, where the state is kept — with a check mark when
+all of it is done, and what comes first where it knows the phase before is not done; it
+opens on the sentence that says what the phase is for and when it is needed, and on its
+commands. A card opens by itself where it needs attention: the sign-in card when nobody
+is signed in or the estate cannot run, a phase that failed, and the first phase of its
+group not done; when nothing in every change points at one, Check is open. Each command
+is a line with what it does, a copy button and "Run", or "Run in terminal" for `apply`,
+`bootstrap` and `migrate`; under it, "Options and command line" opens its options and
+the command line they build. The copy button puts the command on the clipboard for a
+terminal, with the options as set: `cd <estate directory> && satz --config . …`, so it
+runs from any directory and a relative path in a field names the file the app would use,
+each word quoted where a shell needs it; a command that writes a
+report prints it there instead (`--out -`). On macOS and Linux
 the terminal then says how satz exited and waits for Enter, so a run that failed stays
 readable. Prerequisites the transpile found undeclared — the roles on the estate account
 and the APIs its calls need, or for a workload estate the APIs alone — are listed in the
@@ -395,7 +405,8 @@ Ctrl+K on Windows and Linux. It holds `transpile --check`, `transpile`, `questio
 `bootstrap --dry-run`, each with its options as fields, and `apply`, `migrate` and
 `bootstrap`, which run in your terminal. What a command prints lands in the log in the
 form satz writes for a person — text, or markdown for the evidence report; `json` is a
-format you pick when you want the file.
+format you pick when you want the file. The copy button beside the command line copies
+it for a terminal, as Apply's does.
 
 The palette offers an estate what Apply offers it: `bootstrap --dry-run`, `bootstrap` and
 `migrate` are an organization's estate's, and a workload estate's palette — like that of
