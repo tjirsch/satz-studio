@@ -1,6 +1,6 @@
 # 0043 — Apply is the workflow's phases, each a card with its commands, their options and the command line
 
-- **Status:** accepted; amends the layout part of [0028](0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md)
+- **Status:** accepted; amends the layout part of [0028](0028-apply-is-one-destination-and-starts-with-who-is-signed-in.md); the order and grouping of the phases, and the copy of a command, amended by [0044](0044-apply-is-two-groups-the-first-setup-and-every-change.md)
 - **Date:** 2026-11-29
 - **Deciders:** the maintainer
 

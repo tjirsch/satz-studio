@@ -909,9 +909,12 @@ pub fn command_line(dir: &Path, args: &[String]) -> String {
     parts.join(" ")
 }
 
-/// Quote one shell word when it needs it.
+/// Quote one shell word when it needs it: a word of anything but letters, digits and
+/// `-_./=:,@+`, an empty one, and one that starts with `=`, which zsh expands to a
+/// command's path.
 pub fn quote(word: &str) -> String {
     if !word.is_empty()
+        && !word.starts_with('=')
         && word
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./=:,@+".contains(c))
@@ -2318,6 +2321,8 @@ mod tests {
         assert_eq!(quote("--format=json"), "--format=json");
         assert_eq!(quote("a b"), "'a b'");
         assert_eq!(quote("it's"), "'it'\\''s'");
+        assert_eq!(quote("=x"), "'=x'");
+        assert_eq!(quote("a=b"), "a=b");
         assert_eq!(quote(""), "''");
     }
 

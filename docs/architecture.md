@@ -287,9 +287,12 @@ installed satz's own set; a help the app cannot read is a toast and the card's t
 destination: `PALETTE` is a table; `CommandDeck` renders any group of it, so Documents
 gathers its own and the palette over the window (⌘K) holds them all, and `CommandRow`
 lays one command out whole, which is how Apply holds its commands — one card per phase
-of the walk ([ADR 0043](adr/0043-apply-is-the-workflows-phases-each-a-card-with-its-commands.md)).
+of the walk ([ADR 0043](adr/0043-apply-is-the-workflows-phases-each-a-card-with-its-commands.md)),
+the phases in two groups, the first setup and every change
+([ADR 0044](adr/0044-apply-is-two-groups-the-first-setup-and-every-change.md)).
 Both build the arguments with the same `build_args`, so a command runs the same from
-either.
+either, and both copy it for a terminal through the same `terminal_line` — the
+`command_line` of those arguments, with `--out -` in place of the app's own report file.
 The palette carries the pack review (`src/views/review.rs`), as its entry "Review a pack
 for the preset library" for an estate that holds the library ([ADR
 0031](adr/0031-the-pack-review-is-in-the-palette-and-a-new-pack-opens-in-the-systems-editor.md)): `satz review-preset` over a pack

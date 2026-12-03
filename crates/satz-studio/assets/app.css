@@ -1062,6 +1062,19 @@ span[data-style][padding="true"] {
   user-select: text;
 }
 
+/* the deck's command line and, at its right, the icon button that copies it for a
+   terminal */
+.commands__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.commands__line .commands__preview {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .commands__actions {
   display: flex;
   gap: 8px;
@@ -2562,6 +2575,34 @@ span[data-style][padding="true"] {
   padding-top: 8px;
 }
 
+/* a group of Apply's phases: its header line, then its phase cards, with the view's own
+   gap between them — the Collapsible's content is laid out in this column */
+.apply__group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* a group's header line: its mark, its title with a chevron, and the sentence beside it,
+   which wraps under the title on a narrow window */
+.apply__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.apply__group-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.apply__reason {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--secondary-color-5);
+}
+
 /* a card of Apply whose body is a Collapsible: the header and the opened content stand
    in a column with the card's own gap, which the Collapsible's box would otherwise
    take away */
@@ -2656,15 +2697,7 @@ span[data-style][padding="true"] {
   padding-top: 8px;
 }
 
-.command-row__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .command-row__cli {
-  flex: 1 1 16rem;
   min-width: 0;
   font-family: var(--font-mono);
   font-size: 0.8125rem;

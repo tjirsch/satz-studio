@@ -28,6 +28,7 @@ use dioxus_icons::lucide::{
     Merge, MessageCircleQuestionMark, MessageSquareText, Play, Rocket, ShieldUser, Square,
     Terminal, UserSearch, UserX, Workflow, Wrench,
 };
+use dioxus_primitives::ContentAlign;
 use satz_studio_core::satz::CliLine;
 use satz_studio_core::satz::export::extension;
 use satz_studio_core::satz::reports::EstateMode;
@@ -523,19 +524,20 @@ pub const PALETTE: &[CommandSpec] = &[
     },
 ];
 
-/// The palette entries the Apply destination gathers, in the order they are walked: the
-/// checks that go further than the transpile, the bootstrap and its dry run, the HCL code,
-/// its directory, the plan, the apply, and the state's move to the other backend.
+/// The palette entries the Apply destination gathers, in the order it shows them: the
+/// first setup — the bootstrap's dry run, the bootstrap and the state's move to the other
+/// backend — then what every change walks: the checks that go further than the
+/// transpile, the HCL code, its directory, the plan and the apply.
 pub const APPLY: &[&str] = &[
-    "transpile-check",
-    "update-prerequisites",
     "bootstrap-check",
     "bootstrap",
+    "migrate",
+    "transpile-check",
+    "update-prerequisites",
     "transpile",
     "hcl-init",
     "plan",
     "apply",
-    "migrate",
 ];
 
 /// The same walk for a workload estate: the bootstrap and the state's move to the other
@@ -752,6 +754,60 @@ pub fn prepare(
     Prepared { args, line }
 }
 
+/// The command line to copy for a terminal: the argument vector the control sends at
+/// `values`, after `satz --config <dir>` so it runs from any directory, each word quoted
+/// where a shell would read it otherwise ([`command_line`]). A reporting command that
+/// would write into the app's own file ([`report_path`]) prints to the terminal instead,
+/// `--out -`; a file its own field names stays. An argument the fields cannot make is the
+/// error that keeps the control from running.
+pub fn terminal_line(
+    spec: &CommandSpec,
+    dir: &Path,
+    estate: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let args = build_args(spec, estate, values, Path::new("-"))?;
+    // the shell changes into the estate's folder first: a relative path in a field — a
+    // plan file, a report file, a pristine library — names the same file there as when
+    // the app runs the command, which runs it in that folder
+    let mut parts = vec![
+        "cd".to_string(),
+        crate::state::quote(&dir.display().to_string()),
+        "&&".to_string(),
+        "satz".to_string(),
+        "--config".to_string(),
+        ".".to_string(),
+    ];
+    parts.extend(args.iter().map(|a| crate::state::quote(a)));
+    Ok(parts.join(" "))
+}
+
+/// The ghost icon button that copies a command for a terminal ([`terminal_line`]), with
+/// its tooltip; disabled while the fields make no command.
+#[component]
+pub fn CopyCommand(line: Result<String, String>) -> Element {
+    let app = use_context::<Store<AppStore>>();
+    rsx! {
+        Tip { text: COPY_LABEL.to_string(), align: ContentAlign::End,
+            Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Icon,
+                "aria-label": COPY_LABEL,
+                disabled: line.is_err(),
+                onclick: move |_| {
+                    if let Ok(line) = &line {
+                        copy_to_clipboard(app, line);
+                    }
+                },
+                CopyIcon { size: 16 }
+            }
+        }
+    }
+}
+
+/// What the copy button says, on hover and to a screen reader.
+pub const COPY_LABEL: &str = "Copy the command for a terminal";
+
 /// What a control sends for `args` of `spec`: the OS terminal for an entry that runs
 /// there (ADR 0006, ADR 0012), the app's log for every other.
 pub fn action_of(spec: &CommandSpec, args: Vec<String>) -> EstateAction {
@@ -817,6 +873,7 @@ pub fn CommandDeck(
         args: built,
         line: preview,
     } = prepare(spec, &open.dir, &open.name, &values());
+    let copied = terminal_line(spec, &open.dir, &open.name, &values());
 
     rsx! {
         div { class: "commands__layout",
@@ -880,19 +937,12 @@ pub fn CommandDeck(
                                 "Not signed in: a command that calls Google will fail. Apply says how to sign in."
                             }
                         }
-                        code { class: "commands__preview", "{preview}" }
+                        div { class: "commands__line",
+                            code { class: "commands__preview", "{preview}" }
+                            CopyCommand { line: copied }
+                        }
                         div { class: "commands__actions",
                             if spec.external {
-                                Button {
-                                    variant: ButtonVariant::Secondary,
-                                    disabled: built.is_err(),
-                                    onclick: {
-                                        let preview = preview.clone();
-                                        move |_| copy_to_clipboard(app, &preview)
-                                    },
-                                    CopyIcon { size: 16 }
-                                    "Copy"
-                                }
                                 Button {
                                     disabled: built.is_err(),
                                     onclick: {
@@ -1017,11 +1067,11 @@ pub fn CommandFields(
 }
 
 /// One command laid out whole, as a phase of Apply holds it: on its line its name, its
-/// `summary` and the button that sends the command — "Run" into the log
-/// ([`CommandButton`] on its `Running` key, with "Cancel" while it runs), or "Run in
-/// terminal" for an entry the OS terminal runs. Under the line, a `Collapsible`, closed
-/// at first: its fields and the command line they build — updated as they change, the
-/// same argument vector the button sends — with "Copy".
+/// `summary`, the icon button that copies it for a terminal ([`CopyCommand`]) and the
+/// button that sends the command — "Run" into the log ([`CommandButton`] on its `Running`
+/// key, with "Cancel" while it runs), or "Run in terminal" for an entry the OS terminal
+/// runs. Under the line, a `Collapsible`, closed at first: its fields and the command line
+/// they build — updated as they change, the same argument vector the button sends.
 #[component]
 pub fn CommandRow(spec: &'static CommandSpec, summary: &'static str) -> Element {
     let app = use_context::<Store<AppStore>>();
@@ -1033,6 +1083,7 @@ pub fn CommandRow(spec: &'static CommandSpec, summary: &'static str) -> Element 
     };
     let busy = app.estate().running().cloned();
     let Prepared { args, line } = prepare(spec, &open.dir, &open.name, &values());
+    let copied = terminal_line(spec, &open.dir, &open.name, &values());
     let this_runs = args
         .as_ref()
         .is_ok_and(|args| is_running(app, &Running::Command(args.clone())));
@@ -1045,6 +1096,7 @@ pub fn CommandRow(spec: &'static CommandSpec, summary: &'static str) -> Element 
                 ItemDescription { "{summary}" }
             }
             ItemActions {
+                CopyCommand { line: copied }
                 if spec.external {
                     Button {
                         disabled: args.is_err(),
@@ -1107,19 +1159,7 @@ pub fn CommandRow(spec: &'static CommandSpec, summary: &'static str) -> Element 
                 CollapsibleContent {
                     div { class: "command-row__body",
                         CommandFields { spec, values }
-                        div { class: "command-row__line",
-                            code { class: "commands__preview command-row__cli", "{line}" }
-                            Button {
-                                variant: ButtonVariant::Ghost,
-                                disabled: args.is_err(),
-                                onclick: {
-                                    let line = line.clone();
-                                    move |_| copy_to_clipboard(app, &line)
-                                },
-                                CopyIcon { size: 16 }
-                                "Copy"
-                            }
-                        }
+                        code { class: "commands__preview command-row__cli", "{line}" }
                     }
                 }
             }
@@ -1303,6 +1343,105 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The copied line is the button's argument vector after `satz --config <dir>`, each
+    /// word quoted where a shell would read it otherwise: a directory with a space, an
+    /// argument with a quote.
+    #[test]
+    fn the_copied_line_runs_in_a_terminal_from_anywhere() {
+        let dir = Path::new("/estates/my acme");
+        let line = |id: &str, set: &[(&str, &str)]| {
+            let mut values = defaults(spec(id));
+            for (k, v) in set {
+                values.insert((*k).to_string(), (*v).to_string());
+            }
+            terminal_line(spec(id), dir, "C0example.satz", &values).unwrap()
+        };
+        assert_eq!(
+            line("transpile", &[("plan", "true")]),
+            "cd '/estates/my acme' && satz --config . transpile C0example.satz --plan"
+        );
+        assert_eq!(
+            line(
+                "plan",
+                &[("args", "-target=module.web[\"a\"] -var=owner=it's")]
+            ),
+            r#"cd '/estates/my acme' && satz --config . plan '-target=module.web["a"]' '-var=owner=it'\''s'"#
+        );
+        // an external command copies the line it opens in the terminal
+        assert_eq!(
+            line("migrate", &[]),
+            "cd '/estates/my acme' && satz --config . migrate C0example.satz --mode cloud"
+        );
+        // the copied line runs what the button sends, in the estate's folder
+        let values = defaults(spec("transpile"));
+        let prepared = prepare(spec("transpile"), dir, "C0example.satz", &values);
+        let copied = terminal_line(spec("transpile"), dir, "C0example.satz", &values).unwrap();
+        let sent = prepared.line.split_once(" transpile ").unwrap().1;
+        assert!(copied.ends_with(&format!(" transpile {sent}")), "{copied}");
+        // fields that make no command make no line
+        let mut empty = defaults(spec("require"));
+        empty.insert("framework".into(), String::new());
+        assert_eq!(
+            terminal_line(spec("require"), dir, "C0example.satz", &empty),
+            Err("Catalog is required".to_string())
+        );
+    }
+
+    /// The copy button as a row renders it, once with a line and once with the fields'
+    /// error.
+    #[component]
+    fn CopyButtons() -> Element {
+        let app = use_store(|| crate::state::AppStore::new(Default::default()));
+        use_context_provider(|| app);
+        rsx! {
+            CopyCommand { line: Ok("satz --config /estates/acme plan".to_string()) }
+            CopyCommand { line: Err("Catalog is required".to_string()) }
+        }
+    }
+
+    /// The copy button is a ghost icon button that names what it does to a screen reader
+    /// and in its tooltip, and is disabled while the fields make no command.
+    #[test]
+    fn the_copy_button_is_a_named_icon_button_disabled_without_a_command() {
+        let mut dom = VirtualDom::new(CopyButtons);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert_eq!(
+            html.matches(&format!("aria-label=\"{COPY_LABEL}\""))
+                .count(),
+            2,
+            "{html}"
+        );
+        assert_eq!(html.matches("data-size=\"icon\"").count(), 2, "{html}");
+        assert_eq!(html.matches("data-style=\"ghost\"").count(), 2, "{html}");
+        assert_eq!(html.matches("disabled=true").count(), 1, "{html}");
+    }
+
+    /// A reporting command copies with `--out -`, so the terminal prints the report rather
+    /// than writing it into the app's own file; a file its own field names stays.
+    #[test]
+    fn a_reporting_command_copies_to_print_in_the_terminal() {
+        let dir = Path::new("/estates/acme");
+        let questions = terminal_line(
+            spec("questions"),
+            dir,
+            "C0example.satz",
+            &defaults(spec("questions")),
+        )
+        .unwrap();
+        assert_eq!(
+            questions,
+            "cd /estates/acme && satz --config . questions C0example.satz --format text --out -"
+        );
+        assert!(!questions.contains(&reports_dir().display().to_string()));
+        let mut named = defaults(spec("report-compliance"));
+        named.insert("out".into(), "evidence/cis.md".into());
+        assert_eq!(
+            terminal_line(spec("report-compliance"), dir, "C0example.satz", &named).unwrap(),
+            "cd /estates/acme && satz --config . report-compliance cis-gcp-5.0 C0example.satz --format markdown --out evidence/cis.md"
+        );
     }
 
     /// "Copied" is said for a write that resolved alone: a rejected write is an error
