@@ -39,6 +39,12 @@ impl Checker for McpChecker {
                 "estate".to_string(),
                 serde_json::Value::String(estate.to_string()),
             );
+            // the check judges the write, not the interview: an answer leaves the next
+            // questions open, and refusing it for them would roll every answer back
+            args.insert(
+                "leave_questions_open".to_string(),
+                serde_json::Value::Bool(true),
+            );
             let outcome = in_time(
                 "`satz_transpile_check`",
                 self.session.tool("satz_transpile_check", args),
@@ -104,6 +110,7 @@ impl Checker for CliChecker {
                 "transpile".to_string(),
                 estate_str.to_string(),
                 "--check".to_string(),
+                "--leave-questions-open".to_string(),
                 "--format".to_string(),
                 "json".to_string(),
             ];
