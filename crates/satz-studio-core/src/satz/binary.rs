@@ -12,7 +12,12 @@ use super::{SatzError, timeout};
 /// The oldest satz this build works with; an older binary is refused. It may sit below the
 /// submodule's satz ([`SatzBinary::built_against`]), and rises only when a satz release
 /// breaks the app or the app starts using something a later satz introduced — a routine pin
-/// bump leaves it alone (ADR 0014). It is 0.123.0 because the entry table (ADR 0040)
+/// bump leaves it alone (ADR 0014). It is 0.132.2 because the check of a write leaves the
+/// estate's unanswered questions to the interview — `satz_transpile_check` with
+/// `leave_questions_open` and `transpile --check --leave-questions-open`, which 0.132.2
+/// introduced; with an older satz every answer in the Decisions view is rolled back for the
+/// questions still open after it (satz's ADR 0114). Before that it was 0.123.0 because the
+/// entry table (ADR 0040)
 /// changes and removes an entry of a list with an `entries` statement through
 /// `satz_set_entry` and `satz_remove_entry`, which 0.123.0 introduced; an older satz has
 /// neither tool, and Edit and Remove would fail on every entry. It also carries what
@@ -28,7 +33,7 @@ use super::{SatzError, timeout};
 /// (`dropped_removed`, `dropped_forked`, `forks_kept`; satz's ADR 0103), `p = none` as a
 /// param with no value (satz's ADR 0106) and `locals { }` as a file's own values (satz's ADR
 /// 0105).
-pub const MIN_SATZ: &str = "0.123.0";
+pub const MIN_SATZ: &str = "0.132.2";
 
 /// The manifest of the submodule `vendor/satz`, whose version is the satz this build is
 /// built and tested against.

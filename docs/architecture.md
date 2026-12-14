@@ -563,9 +563,12 @@ value }`:
    hashed — a hash that is not the written text's is `CommitError::Overwritten`;
    `Committed { path, sha256, summary }` is the next session's snapshot.
 
-`McpChecker` calls `satz_transpile_check {estate}` over the session and types its
-`CompileSummary`; `CliChecker` runs `satz --config <dir> transpile <path> --check
---format json`, which prints the same `CompileSummary` on stdout and exits 1 on a
+`McpChecker` calls `satz_transpile_check {estate, leave_questions_open: true}` over the
+session and types its `CompileSummary`; `CliChecker` runs `satz --config <dir> transpile
+<path> --check --leave-questions-open --format json`. Both leave the estate's unanswered
+questions to the interview: the check judges the write, and an answer leaves the next
+questions open (satz's ADR 0114) — the check after a reload, which does not leave them open, still names each one in the Messages drawer. The CLI
+check prints the same `CompileSummary` on stdout and exits 1 on a
 refusal. Both read satz's messages as data rather than the sentences it renders them
 to — one `Diagnostic` per message, at the file and line it names, with its `kind` — and a
 message's relative `file` resolves against the estate's directory, the one `--config`

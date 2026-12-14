@@ -244,6 +244,7 @@ impl EstateDir {
                 file: main.to_string_lossy().into_owned(),
                 line: 0,
                 msg: e.to_string(),
+                unanswered: Vec::new(),
             })?;
         satz_core::pipeline::estate_params(&main.to_string_lossy(), &src, &self.loader(main))
     }
@@ -261,6 +262,7 @@ impl EstateDir {
                 file: name.to_string(),
                 line: 0,
                 msg: e.to_string(),
+                unanswered: Vec::new(),
             })?;
         let found = satz_core::pipeline::estate_contributions(&name, &src, &self.loader(main))?;
         found
@@ -275,6 +277,7 @@ impl EstateDir {
                         file: c.file.clone(),
                         line: c.line,
                         msg: format!("a contributed entry JSON cannot carry: {e}"),
+                        unanswered: Vec::new(),
                     })?;
                 Ok(crate::entries::Contributed {
                     list: c.param,
@@ -300,12 +303,14 @@ impl EstateDir {
                 file: name.to_string(),
                 line: 0,
                 msg: e.to_string(),
+                unanswered: Vec::new(),
             })?;
         let file =
             satz_core::satz::parse(&src).map_err(|e| satz_core::pipeline::PipelineError {
                 file: name.to_string(),
                 line: e.line,
                 msg: e.msg,
+                unanswered: Vec::new(),
             })?;
         let locals = satz_core::pipeline::file_locals(&file, &env, &name)?;
         env.extend(locals);
