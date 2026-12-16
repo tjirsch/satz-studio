@@ -31,7 +31,9 @@ pub fn field_hint(request: &RequestRow, field: &str, kind: EntryField) -> String
     if let Some(p) = request.patterns.get(field) {
         parts.push(format!("matches {p}"));
     }
-    if let Some(other) = request.field_defaults.get(field) {
+    if let Some(template) = request.generated.get(field) {
+        parts.push(format!("a new entry left empty gets one drawn by satz, {template}"));
+    } else if let Some(other) = request.field_defaults.get(field) {
         parts.push(format!("empty takes the entry's {other}"));
     } else if kind != EntryField::Bool
         && let Some(d) = request.default_text(field).filter(|d| !d.is_empty())
@@ -519,6 +521,24 @@ mod tests {
             "empty takes iam.googleapis.com,storage.googleapis.com"
         );
         assert_eq!(field_hint(&r, "budgets", EntryField::Bool), "");
+    }
+
+    /// A generated field says that satz draws it for a new entry left empty, with the template.
+    #[test]
+    fn a_generated_field_says_satz_draws_it() {
+        let r: RequestRow = serde_json::from_value(serde_json::json!({
+            "param": "delegations", "key": "name",
+            "fields": ["name", "infrastructure_project_id"],
+            "patterns": {"infrastructure_project_id": "[a-z][a-z0-9-]{4,28}[a-z0-9]"},
+            "description": null, "entries": 0, "rows": [],
+            "generated": {"infrastructure_project_id": "d{random4}-{each.name}"},
+            "file": "presets/delegation.satz", "line": 100
+        }))
+        .unwrap();
+        assert_eq!(
+            field_hint(&r, "infrastructure_project_id", EntryField::Text),
+            "matches [a-z][a-z0-9-]{4,28}[a-z0-9]; a new entry left empty gets one drawn by satz, d{random4}-{each.name}"
+        );
     }
 
     /// A contributed entry names its file and the contribution; one written nowhere the
