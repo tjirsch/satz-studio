@@ -96,7 +96,12 @@ async fn the_report_reads_what_the_estate_publishes_and_its_list_params() {
     assert_eq!(topics.key, "name");
     assert_eq!(
         topics.fields,
-        ["name", "retention", "subscription", "dead_letter"]
+        ["name", "code", "retention", "subscription", "dead_letter"]
+    );
+    // a field `satz add-entry` draws for a new entry that leaves it empty
+    assert_eq!(
+        topics.generated.get("code").map(String::as_str),
+        Some("t{random4}")
     );
     // a field whose default is another field of the same entry
     assert_eq!(
@@ -113,6 +118,6 @@ async fn the_report_reads_what_the_estate_publishes_and_its_list_params() {
     );
     assert_eq!(
         topics.fields_shown(),
-        "name ~ [a-z][a-z0-9-]*, retention ~ [0-9]+s, subscription, dead_letter ~ [a-z][a-z0-9-]*"
+        "name ~ [a-z][a-z0-9-]*, code ~ t[a-z0-9]{4}, retention ~ [0-9]+s, subscription, dead_letter ~ [a-z][a-z0-9-]*"
     );
 }

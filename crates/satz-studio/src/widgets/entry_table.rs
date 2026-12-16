@@ -32,7 +32,9 @@ pub fn field_hint(request: &RequestRow, field: &str, kind: EntryField) -> String
         parts.push(format!("matches {p}"));
     }
     if let Some(template) = request.generated.get(field) {
-        parts.push(format!("a new entry left empty gets one drawn by satz, {template}"));
+        parts.push(format!(
+            "a new entry left empty gets one drawn by satz, {template}"
+        ));
     } else if let Some(other) = request.field_defaults.get(field) {
         parts.push(format!("empty takes the entry's {other}"));
     } else if kind != EntryField::Bool

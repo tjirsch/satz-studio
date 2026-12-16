@@ -26,7 +26,7 @@ use satz_studio_core::satz::reports::{
 };
 
 /// A pack that adds the entry `team` to the estate's `event_topics`.
-const TEAM: &str = "pack team version \"1.0\"\n\nparams {\n  contributes_event_topics = [{ name = \"team\" }]\n}\n";
+const TEAM: &str = "pack team version \"1.0\"\n\nparams {\n  contributes_event_topics = [{ name = \"team\" code = \"t5n1c\" }]\n}\n";
 
 /// The showcase with `team.satz` used.
 fn estate() -> support::SmokeCopy {
@@ -89,7 +89,11 @@ async fn an_entry_is_added_changed_renamed_unset_and_removed_through_satz() {
     let list = table(&session, "event_topics").await;
     assert_eq!(
         list.columns,
-        ["name", "retention", "subscription", "dead_letter"]
+        ["name", "code", "retention", "subscription", "dead_letter"]
+    );
+    assert_eq!(
+        list.request.generated.get("code").map(String::as_str),
+        Some("t{random4}")
     );
     let keys: Vec<&str> = list.rows.iter().map(|r| r.key.as_str()).collect();
     assert!(
@@ -99,8 +103,8 @@ async fn an_entry_is_added_changed_renamed_unset_and_removed_through_satz() {
     // `billing` leaves retention out: the declaration's default, not its own
     let billing = list.row("billing").unwrap();
     assert!(billing.origin.is_own());
-    assert_eq!(billing.cells[1].kind, CellKind::Default);
-    assert_eq!(billing.cells[1].text, "604800s");
+    assert_eq!(billing.cells[2].kind, CellKind::Default);
+    assert_eq!(billing.cells[2].text, "604800s");
     // the contributed entry names its file and has no form
     let team = list.row("team").unwrap();
     match &team.origin {
@@ -123,6 +127,8 @@ async fn an_entry_is_added_changed_renamed_unset_and_removed_through_satz() {
     .await;
     assert_eq!(added.key, "audit");
     assert!(bound(&session, "event_topics").contains("\"audit\""));
+    // the form left `code` empty, so satz drew it from the declaration's template
+    assert!(added.entry.contains("code = \"t"), "{}", added.entry);
 
     // one field changed: the other fields keep their text
     let list = table(&session, "event_topics").await;
@@ -166,7 +172,7 @@ async fn an_entry_is_added_changed_renamed_unset_and_removed_through_satz() {
     let _: EntrySet = landed(&session, "satz_set_entry", &args).await;
     let list = table(&session, "event_topics").await;
     let renamed = list.row("audit-log").unwrap();
-    assert_eq!(renamed.cells[1].kind, CellKind::Default);
+    assert_eq!(renamed.cells[2].kind, CellKind::Default);
     assert!(!bound(&session, "event_topics").contains("\"600s\""));
 
     // removed
