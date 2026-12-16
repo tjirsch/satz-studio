@@ -1311,6 +1311,11 @@ pub struct RequestRow {
     /// param sets none
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field_defaults: BTreeMap<String, String>,
+    /// per field, the template `satz add-entry` fills it from when a new entry leaves it
+    /// empty (`generated = { infrastructure_project_id = "d{random4}-{each.name}" }`); satz
+    /// leaves the key out when the list param generates nothing
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub generated: BTreeMap<String, String>,
     pub file: String,
     pub line: usize,
 }

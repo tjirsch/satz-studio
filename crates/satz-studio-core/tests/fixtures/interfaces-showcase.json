@@ -9,7 +9,7 @@
       "attach": [],
       "description": "The customer's primary domain",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 337
+      "line": 340
     },
     {
       "name": "default_region",
@@ -19,7 +19,7 @@
       "attach": [],
       "description": "The region the estate builds in",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 338
+      "line": 341
     },
     {
       "name": "infra_project_id",
@@ -31,7 +31,7 @@
       "attach": [],
       "description": "The infrastructure project",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 339
+      "line": 342
     },
     {
       "name": "infra_folder",
@@ -43,7 +43,7 @@
       "attach": [],
       "description": "The infrastructure folder, folders/<number>",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 340
+      "line": 343
     },
     {
       "name": "infra_project_number",
@@ -54,7 +54,7 @@
       ],
       "attach": [],
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 341
+      "line": 344
     },
     {
       "name": "audit_bucket_url",
@@ -65,7 +65,7 @@
       ],
       "attach": [],
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 342
+      "line": 345
     },
     {
       "name": "regions",
@@ -74,7 +74,7 @@
       "targets": [],
       "attach": [],
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 343
+      "line": 346
     },
     {
       "name": "folders",
@@ -87,7 +87,7 @@
       "attach": [],
       "description": "Every folder, by label",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 349
+      "line": 352
     },
     {
       "name": "buckets",
@@ -101,7 +101,7 @@
       ],
       "attach": [],
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 350
+      "line": 353
     },
     {
       "name": "infra_projects",
@@ -115,7 +115,7 @@
       "attach": [],
       "description": "The Google projects in the infrastructure folder",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 351
+      "line": 354
     },
     {
       "name": "reports__bucket",
@@ -154,7 +154,7 @@
       ],
       "description": "The project's Google project",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 370
+      "line": 373
     },
     {
       "name": "archive_project_number",
@@ -166,7 +166,7 @@
       ],
       "attach": [],
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 371
+      "line": 374
     },
     {
       "name": "audit_bucket_name",
@@ -179,7 +179,7 @@
       "attach": [],
       "description": "The audit log bucket",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 365
+      "line": 368
     },
     {
       "name": "topic",
@@ -192,7 +192,7 @@
       "attach": [],
       "description": "The project's Pub/Sub topic",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 381
+      "line": 384
     },
     {
       "name": "topic",
@@ -205,7 +205,7 @@
       "attach": [],
       "description": "The project's Pub/Sub topic",
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 381
+      "line": 384
     },
     {
       "name": "bucket_name",
@@ -265,7 +265,7 @@
       ],
       "exports": 2,
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 368
+      "line": 371
     },
     {
       "name": "audit",
@@ -273,7 +273,7 @@
       "uses": [],
       "exports": 1,
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 364
+      "line": 367
     },
     {
       "name": "billing-events",
@@ -283,7 +283,7 @@
       ],
       "exports": 1,
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 379
+      "line": 382
     },
     {
       "name": "orders-events",
@@ -293,7 +293,7 @@
       ],
       "exports": 1,
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 379
+      "line": 382
     },
     {
       "name": "reports-bucket",
@@ -320,11 +320,13 @@
       "key": "name",
       "fields": [
         "name",
+        "code",
         "retention",
         "subscription",
         "dead_letter"
       ],
       "patterns": {
+        "code": "t[a-z0-9]{4}",
         "dead_letter": "[a-z][a-z0-9-]*",
         "name": "[a-z][a-z0-9-]*",
         "retention": "[0-9]+s"
@@ -333,12 +335,14 @@
       "entries": 2,
       "rows": [
         {
+          "code": "t4k9q",
           "dead_letter": "orders",
           "name": "orders",
           "retention": "86400s",
           "subscription": "orders-audit"
         },
         {
+          "code": "t7m2x",
           "dead_letter": "billing",
           "name": "billing",
           "retention": "604800s"
@@ -350,8 +354,11 @@
       "field_defaults": {
         "dead_letter": "name"
       },
+      "generated": {
+        "code": "t{random4}"
+      },
       "file": "vendor/satz/tests/smoke/yaml/showcase.satz",
-      "line": 261
+      "line": 263
     },
     {
       "param": "reports.bucket_archives",
